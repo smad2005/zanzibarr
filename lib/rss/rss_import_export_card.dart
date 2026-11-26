@@ -30,6 +30,7 @@ class RssImportExportCard extends StatefulWidget {
   State<RssImportExportCard> createState() => _RssImportExportCardState();
 
   static const _backupFileName = 'zanzibarr-rss-backup.json';
+  static const _publicDownloads = '/storage/emulated/0/Download';
   static const _jsonGroup = [
     XTypeGroup(label: 'JSON', extensions: ['json']),
   ];
@@ -58,10 +59,32 @@ class RssImportExportCard extends StatefulWidget {
       await target.writeAsString(content);
       return target.path;
     }
-    final dir =
-        await getDownloadsDirectory() ?? await getApplicationDocumentsDirectory();
-    final target =
-        '${dir.path}${Platform.pathSeparator}${stampedBackupName(DateTime.now())}';
+    return saveMobileBackup(content);
+  }
+
+  /// On Android the public Download folder is tried first (scoped storage may
+  /// deny the write), then the plugin-provided downloads/documents directory.
+  /// The optional arguments exist so tests can inject stand-in directories.
+  static Future<String> saveMobileBackup(
+    String content, {
+    bool? isAndroid,
+    Directory? publicDownloads,
+    Future<Directory?> Function()? downloadsDirectory,
+  }) async {
+    final name = stampedBackupName(DateTime.now());
+    if (isAndroid ?? Platform.isAndroid) {
+      final target = '${(publicDownloads ?? Directory(_publicDownloads)).path}'
+          '${Platform.pathSeparator}$name';
+      try {
+        await File(target).writeAsString(content);
+        return target;
+      } on FileSystemException {
+        // Fall through to the app-owned directory.
+      }
+    }
+    final dir = await (downloadsDirectory ?? getDownloadsDirectory)() ??
+        await getApplicationDocumentsDirectory();
+    final target = '${dir.path}${Platform.pathSeparator}$name';
     await File(target).writeAsString(content);
     return target;
   }

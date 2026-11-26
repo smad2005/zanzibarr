@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -209,4 +210,45 @@ void main() {
       'zanzibarr-rss-backup-20261125_060203-456.json',
     );
   });
+
+  test('Android export writes to the public Downloads folder first', () async {
+    final publicDir = await Directory.systemTemp.createTemp('rss-public-');
+    addTearDown(() => publicDir.delete(recursive: true));
+
+    final path = await RssImportExportCard.saveMobileBackup(
+      '{"feeds":[]}',
+      isAndroid: true,
+      publicDownloads: publicDir,
+    );
+
+    expect(path, startsWith('${publicDir.path}${Platform.pathSeparator}'));
+    expect(
+      RegExp(r'zanzibarr-rss-backup-\d{8}_\d{6}-\d{3}\.json$').hasMatch(path),
+      isTrue,
+    );
+    expect(File(path).readAsStringSync(), '{"feeds":[]}');
+  });
+
+  test(
+    'Android export falls back when the public folder is unwritable',
+    () async {
+      final base = await Directory.systemTemp.createTemp('rss-public-missing-');
+      addTearDown(() => base.delete(recursive: true));
+      final missing = Directory(
+        '${base.path}${Platform.pathSeparator}missing',
+      );
+      final fallbackDir = await Directory.systemTemp.createTemp('rss-fallback-');
+      addTearDown(() => fallbackDir.delete(recursive: true));
+
+      final path = await RssImportExportCard.saveMobileBackup(
+        '{}',
+        isAndroid: true,
+        publicDownloads: missing,
+        downloadsDirectory: () async => fallbackDir,
+      );
+
+      expect(path, startsWith('${fallbackDir.path}${Platform.pathSeparator}'));
+      expect(File(path).readAsStringSync(), '{}');
+    },
+  );
 }
