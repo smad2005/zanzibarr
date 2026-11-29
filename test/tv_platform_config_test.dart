@@ -17,6 +17,13 @@ void main() {
         expect(result.exitCode, 0, reason: '${result.stderr}');
         final configured = File('${work.path}/pubspec.yaml').readAsStringSync();
         expect(configured, isNot(contains('media_kit:')));
+        expect(configured, isNot(contains('media_kit_video:')));
+        expect(configured, isNot(contains('vendor/media_kit_video')));
+        expect(configured, isNot(contains('media_kit_libs_windows_video:')));
+        expect(
+          configured,
+          isNot(contains('vendor/media_kit_libs_windows_video')),
+        );
         expect(configured, contains('video_player_$platform'));
         if (platform == 'tizen') {
           expect(

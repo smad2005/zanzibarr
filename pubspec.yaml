@@ -58,6 +58,10 @@ dependencies:
 # Neden: paketli derlemede TrueHD gibi çözücüler kapalıdır (ayrıntı:
 # tools/bundle_mpv_framework.py). Yalnız arm64 dilimi içerir.
 dependency_overrides:
+  # Linux H/W video: upstream 2.0.1 falls back to S/W rendering on Flutter
+  # 3.38+ (media-kit#1404); vendor copy carries PR #1466's isolated EGL fix.
+  media_kit_video:
+    path: vendor/media_kit_video
   media_kit_libs_macos_video:
     path: vendor/media_kit_libs_macos_video
   media_kit_libs_android_video:

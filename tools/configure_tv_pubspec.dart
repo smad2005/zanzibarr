@@ -39,12 +39,16 @@ void main(List<String> args) {
     '  media_kit_libs_video: ^1.0.7\n',
     '    path: vendor/media_kit_libs_macos_video\n',
     '    path: vendor/media_kit_libs_android_video\n',
+    '    path: vendor/media_kit_libs_windows_video\n',
+    '    path: vendor/media_kit_video\n',
   ]) {
     text = replaceOnce(text, dependency, '');
   }
   text = text
       .replaceAll('  media_kit_libs_macos_video:\n', '')
-      .replaceAll('  media_kit_libs_android_video:\n', '');
+      .replaceAll('  media_kit_libs_android_video:\n', '')
+      .replaceAll('  media_kit_libs_windows_video:\n', '')
+      .replaceAll('  media_kit_video:\n', '');
   text = replaceOnce(text, 'dependency_overrides:\n', '');
 
   late final String additions;
