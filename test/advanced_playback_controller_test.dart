@@ -868,6 +868,26 @@ void main() {
     expect(backend.properties['hwdec'], 'mediacodec');
   });
 
+  test('inaktif DV reseti Android yazılım çözme tercihini ezmez', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final backend = _FakeBackend();
+    final controller = AdvancedPlaybackController(backend);
+
+    await controller.setHardwareDecoding(false);
+    await controller.resetForNewMedia();
+
+    expect(controller.hardwareDecoding, isFalse);
+    expect(
+      backend.calls.where((call) => call == 'set:hwdec=no'),
+      hasLength(1),
+    );
+    expect(
+      backend.calls.where((call) => call == 'set:hwdec=mediacodec'),
+      isEmpty,
+    );
+  });
+
   test('Android\'de DV kipi seçimi reshape filtresini etkinleştirir', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);

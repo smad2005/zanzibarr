@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:zanzibarr/player/chapter.dart';
@@ -23,6 +24,10 @@ Widget _buildChrome({
   VoidCallback? onLoadExternalAudio,
   VoidCallback? onLoadExternalSubtitle,
   ValueChanged<Offset>? onShowAdvancedSettings,
+  VoidCallback? onOpenTuning,
+  FocusNode? playButtonFocusNode,
+  double width = 780,
+  double height = 500,
   bool hasMultipleEpisodes = false,
   VoidCallback? onEpisodeSwitch,
   List<Chapter> chapters = const [],
@@ -32,8 +37,8 @@ Widget _buildChrome({
   return l10nTestApp(
     Scaffold(
       body: SizedBox(
-        width: 780,
-        height: 500,
+        width: width,
+        height: height,
         child: GyuniPlayerChrome(
           visible: visible,
           ready: ready,
@@ -71,6 +76,8 @@ Widget _buildChrome({
           onSubtitleSelected: (_) {},
           onAudioSelected: (_) {},
           onShowAdvancedSettings: onShowAdvancedSettings ?? (_) {},
+          onOpenTuning: onOpenTuning,
+          playButtonFocusNode: playButtonFocusNode,
           onVolumeChanged: onVolumeChanged ?? (_) {},
           onToggleMute: onToggleMute ?? () {},
           chapters: chapters,
@@ -312,16 +319,71 @@ void main() {
     },
   );
 
+  testWidgets('mobil/TV ayar düğmesi uzun menü yerine tuningi doğrudan açar', (
+    tester,
+  ) async {
+    var tuningOpens = 0;
+    final menuPositions = <Offset>[];
+    await tester.pumpWidget(
+      _buildChrome(
+        onOpenTuning: () => tuningOpens++,
+        onShowAdvancedSettings: menuPositions.add,
+      ),
+    );
+
+    await tester.tap(find.byTooltip('Gelişmiş ayarlar'));
+    await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
+
+    expect(tuningOpens, 1);
+    expect(menuPositions, isEmpty);
+  });
+
+  testWidgets('geniş TV düzeninde Play-Tune-OK zinciri Slidera takılmaz', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final playFocus = FocusNode(debugLabel: 'play');
+    addTearDown(playFocus.dispose);
+    var tuningOpens = 0;
+    await tester.pumpWidget(
+      _buildChrome(
+        playing: false,
+        width: 1200,
+        height: 800,
+        playButtonFocusNode: playFocus,
+        onOpenTuning: () => tuningOpens++,
+      ),
+    );
+
+    playFocus.requestFocus();
+    await tester.pump();
+    String? focusedTooltip() => FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<Tooltip>()
+        ?.message;
+    expect(focusedTooltip(), 'Oynat');
+    for (var i = 0; i < 12; i++) {
+      if (focusedTooltip() == 'Gelişmiş ayarlar') break;
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+    }
+    expect(focusedTooltip(), 'Gelişmiş ayarlar');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(tuningOpens, 1);
+  });
+
   testWidgets('sağ tık gelişmiş ayarlar menüsünü açmaz', (tester) async {
     final positions = <Offset>[];
-    await tester.pumpWidget(_buildChrome(onShowAdvancedSettings: positions.add));
+    await tester.pumpWidget(
+      _buildChrome(onShowAdvancedSettings: positions.add),
+    );
 
     // Menünün tek girişi alt çubuktaki düğmedir; video üzerinde sağ tık
     // (dokunmatik/TV karşılığı yok) artık bağlı değil.
-    await tester.tapAt(
-      const Offset(390, 250),
-      buttons: kSecondaryMouseButton,
-    );
+    await tester.tapAt(const Offset(390, 250), buttons: kSecondaryMouseButton);
     await tester.pump();
 
     expect(positions, isEmpty);

@@ -455,6 +455,15 @@ class AdvancedPlaybackController {
       dolbyVisionReshaping = false;
       return;
     }
+    // New-media reset must not overwrite an explicit software-decoding choice
+    // when no DV filter is active. Only a real active/failed session needs
+    // surface/hwdec restoration below.
+    if (!enabled &&
+        !dolbyVisionReshaping &&
+        dvReshapeStatus == DvReshapeStatus.inactive &&
+        !_dvSoftwareRetried) {
+      return;
+    }
     if (!enabled) {
       dolbyVisionReshaping = false;
       _cancelDvWatch();

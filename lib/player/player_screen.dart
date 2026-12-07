@@ -22,6 +22,7 @@ import '../src/rust/api/repair.dart';
 import '../src/rust/api/streaming.dart';
 import '../src/rust/api/subtitles.dart'
     show OpenSubtitlesConfigDto, SubtitleDto, downloadOpensubtitles, searchOpensubtitles;
+import '../tv_focus.dart';
 import 'advanced_playback_controller.dart';
 import 'chapter.dart';
 import 'entry_picker.dart';
@@ -3602,6 +3603,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                             const SizedBox(width: 8),
                             Switch(
                               value: _hardwareDecoding,
+                              // On TV the dialog opens directly at the black-
+                              // screen recovery control; OK toggles decoding.
+                              autofocus: _touchPrimary,
                               materialTapTargetSize:
                                   MaterialTapTargetSize.shrinkWrap,
                               onChanged: (value) => unawaited(
@@ -3976,6 +3980,11 @@ class _PlayerScreenState extends State<PlayerScreen>
                     unawaited(_loadExternalSubtitle()),
                 onShowAdvancedSettings: (position) =>
                     unawaited(_showAdvancedSettings(position)),
+                // TV/mobile users should not have to traverse the long
+                // desktop context menu to reach decoding/video settings.
+                onOpenTuning: _touchPrimary
+                    ? () => unawaited(_showTuningDialog())
+                    : null,
                 onEpisodeSwitch: _hasMultipleEpisodes
                     ? () => unawaited(_switchEpisode())
                     : null,
