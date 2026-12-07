@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 
 import '../l10n/app_localizations.dart';
+import '../tv_focus.dart';
 import 'chapter.dart';
 import 'player_format.dart';
 
@@ -76,6 +77,7 @@ class GyuniPlayerChrome extends StatelessWidget {
     this.hasMultipleEpisodes = false,
     this.showChapters = true,
     this.doubleTapEnabled = true,
+    this.onOpenTuning,
   });
 
   final bool visible;
@@ -157,6 +159,10 @@ class GyuniPlayerChrome extends StatelessWidget {
   final FocusNode? playButtonFocusNode;
   final VoidCallback? onEpisodeSwitch;
   final bool hasMultipleEpisodes;
+
+  /// Mobile/TV opens the tuning dialog directly instead of the long desktop
+  /// context menu. Null retains the position-based desktop menu.
+  final VoidCallback? onOpenTuning;
 
   void _handleVideoDoubleTap(BuildContext context, Offset? position) {
     final size = context.size;
@@ -280,6 +286,7 @@ class GyuniPlayerChrome extends StatelessWidget {
                           onLoadExternalAudio: onLoadExternalAudio,
                           onLoadExternalSubtitle: onLoadExternalSubtitle,
                           onShowAdvancedSettings: onShowAdvancedSettings,
+                          onOpenTuning: onOpenTuning,
                           onEpisodeSwitch: onEpisodeSwitch,
                           hasMultipleEpisodes: hasMultipleEpisodes,
                           chapters: chapters,
@@ -682,6 +689,7 @@ class _BottomControls extends StatelessWidget {
     this.onEpisodeSwitch,
     this.hasMultipleEpisodes = false,
     this.showChapters = true,
+    this.onOpenTuning,
   });
 
   final bool ready;
@@ -717,6 +725,10 @@ class _BottomControls extends StatelessWidget {
   final List<Chapter> chapters;
   final ValueChanged<Duration> onChapterTap;
   final bool showChapters;
+
+  /// Mobile/TV opens the tuning dialog directly instead of the long desktop
+  /// context menu. Null retains the position-based desktop menu.
+  final VoidCallback? onOpenTuning;
 
   @override
   Widget build(BuildContext context) {
@@ -765,27 +777,29 @@ class _BottomControls extends StatelessWidget {
                     children: [
                       SliderTheme(
                         data: sliderTheme,
-                        child: Slider(
-                          value: value,
-                          max: maximum,
-                          semanticFormatterCallback: (value) =>
-                              '${formatPlayerDuration(Duration(milliseconds: value.round()))} / '
-                              '${formatPlayerDuration(duration)}',
-                          onChangeStart: ready && duration > Duration.zero
-                              ? (v) => onScrubStart(
-                                  Duration(milliseconds: v.round()),
-                                )
-                              : null,
-                          onChanged: ready && duration > Duration.zero
-                              ? (v) => onScrubUpdate(
-                                  Duration(milliseconds: v.round()),
-                                )
-                              : null,
-                          onChangeEnd: ready && duration > Duration.zero
-                              ? (v) => onScrubEnd(
-                                  Duration(milliseconds: v.round()),
-                                )
-                              : null,
+                        child: TvDpadSliderScope(
+                          child: Slider(
+                            value: value,
+                            max: maximum,
+                            semanticFormatterCallback: (value) =>
+                                '${formatPlayerDuration(Duration(milliseconds: value.round()))} / '
+                                '${formatPlayerDuration(duration)}',
+                            onChangeStart: ready && duration > Duration.zero
+                                ? (v) => onScrubStart(
+                                    Duration(milliseconds: v.round()),
+                                  )
+                                : null,
+                            onChanged: ready && duration > Duration.zero
+                                ? (v) => onScrubUpdate(
+                                    Duration(milliseconds: v.round()),
+                                  )
+                                : null,
+                            onChangeEnd: ready && duration > Duration.zero
+                                ? (v) => onScrubEnd(
+                                    Duration(milliseconds: v.round()),
+                                  )
+                                : null,
+                          ),
                         ),
                       ),
                       if (showChapters && duration.inMilliseconds > 0)
@@ -954,6 +968,30 @@ class _BottomControls extends StatelessWidget {
                             ),
                           ),
                         ),
+                        // Gelişmiş ayarlar menüsünün tek giriş noktası;
+                        // dar ekranlarda bile gizlenmez (mobil/TV erişimi).
+                        // Ses kaydırıcısından önce tutulur ki D-pad ile
+                        // doğrudan erişilebilsin.
+                        Builder(
+                          builder: (buttonContext) => _CompactIconButton(
+                            icon: Icons.tune_rounded,
+                            tooltip: l10n.advancedSettings,
+                            onPressed: () {
+                              if (onOpenTuning case final openTuning?) {
+                                openTuning();
+                                return;
+                              }
+                              final box = buttonContext.findRenderObject();
+                              if (box is RenderBox && box.hasSize) {
+                                onShowAdvancedSettings(
+                                  box.localToGlobal(
+                                    box.size.topRight(Offset.zero),
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                        ),
                         if (whenLandscape) ...[
                           if (hasMultipleEpisodes && onEpisodeSwitch != null)
                             _CompactIconButton(
@@ -992,24 +1030,6 @@ class _BottomControls extends StatelessWidget {
                           ),
                           onSelected: onSubtitleSelected,
                           onLoadExternal: onLoadExternalSubtitle,
-                        ),
-                        // Gelişmiş ayarlar menüsünün tek giriş noktası;
-                        // dar ekranlarda bile gizlenmez (mobil/TV erişimi).
-                        Builder(
-                          builder: (buttonContext) => _CompactIconButton(
-                            icon: Icons.tune_rounded,
-                            tooltip: l10n.advancedSettings,
-                            onPressed: () {
-                              final box = buttonContext.findRenderObject();
-                              if (box is RenderBox && box.hasSize) {
-                                onShowAdvancedSettings(
-                                  box.localToGlobal(
-                                    box.size.topRight(Offset.zero),
-                                  ),
-                                );
-                              }
-                            },
-                          ),
                         ),
                       ],
                     );
@@ -1066,9 +1086,11 @@ class _VolumeControl extends StatelessWidget {
               thumbColor: Colors.white,
               overlayColor: Colors.white24,
             ),
-            child: Slider(
-              value: (volume / 100).clamp(0.0, 1.0),
-              onChanged: (value) => onChanged(value * 100),
+            child: TvDpadSliderScope(
+              child: Slider(
+                value: (volume / 100).clamp(0.0, 1.0),
+                onChanged: (value) => onChanged(value * 100),
+              ),
             ),
           ),
         ),
