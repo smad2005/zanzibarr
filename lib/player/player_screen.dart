@@ -3843,6 +3843,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                 onToggleSubtitleControls: _toggleSubtitleControls,
                 videoFill: _videoFill,
                 onToggleVideoFit: _toggleVideoFit,
+                doubleTapEnabled: !_touchPrimary,
                 onDoubleTapSeek: _flashSeek,
                 seekStepSeconds: _seekStep.inSeconds,
                 onSkipBackward: () =>
