@@ -53,9 +53,8 @@ class MediaKitPlaybackBackend implements PlaybackBackend {
       _nativePlayer.command(arguments);
 
   @override
-  Stream<String> get logLines => player.stream.log.map(
-    (entry) => '[${entry.prefix}] ${entry.text}',
-  );
+  Stream<String> get logLines =>
+      player.stream.log.map((entry) => '[${entry.prefix}] ${entry.text}');
 }
 
 enum VideoPreset { natural, cinema, vivid }
@@ -123,8 +122,11 @@ class HdrCapabilities {
 /// libmpv'nin gelişmiş oynatma yüzeyini doğrulanabilir, test edilebilir bir
 /// API altında toplar.
 class AdvancedPlaybackController {
-  AdvancedPlaybackController(this._backend, {SubtitleFontResolver? subtitleFontResolver})
-    : _subtitleFontResolver = subtitleFontResolver ?? AssetSubtitleFontResolver();
+  AdvancedPlaybackController(
+    this._backend, {
+    SubtitleFontResolver? subtitleFontResolver,
+  }) : _subtitleFontResolver =
+           subtitleFontResolver ?? AssetSubtitleFontResolver();
 
   final SubtitleFontResolver _subtitleFontResolver;
 
@@ -331,6 +333,9 @@ class AdvancedPlaybackController {
   HdrMode hdrMode = HdrMode.sdr;
   bool hardwareDecoding = true;
   String? gpuAdapter;
+  bool androidCompatibilityMode = false;
+  HdrMode? _hdrBeforeCompatibility;
+  bool? _hardwareBeforeCompatibility;
 
   /// Dolby Vision Profile 5 renk düzeltmesi (libplacebo reshape filtresi)
   /// etkin mi. Yalnız [setDolbyVisionReshaping] ile değişir.
@@ -338,6 +343,7 @@ class AdvancedPlaybackController {
 
   /// Filtrenin çalışma zamanı durumu; [onDvReshapeStatusChanged] ile izlenir.
   DvReshapeStatus dvReshapeStatus = DvReshapeStatus.inactive;
+  int _dvRevision = 0;
 
   /// Durum değişiminde çağrılır (UI katmanı setState bağlar).
   void Function()? onDvReshapeStatusChanged;
@@ -387,12 +393,17 @@ class AdvancedPlaybackController {
   /// doğrudan iletir; eski libmpv'de yoksa atomik profili bozmamak için
   /// doğrulamasız, en iyi çabayla denenir.
   Future<void> setHdrMode(HdrMode mode) async {
+    if (androidCompatibilityMode && mode != HdrMode.sdr) return;
+    final useSdrTarget =
+        mode == HdrMode.sdr ||
+        (defaultTargetPlatform == TargetPlatform.android &&
+            mode == HdrMode.dolbyVision);
     await _applyPropertiesWithReadback(
-      mode == HdrMode.sdr ? hdrToSdrProfile : hdrNativeProfile,
+      useSdrTarget ? hdrToSdrProfile : hdrNativeProfile,
     );
     await _trySetProperty(
       'target-colorspace-hint',
-      mode == HdrMode.sdr ? 'no' : 'yes',
+      useSdrTarget ? 'no' : 'yes',
     );
     hdrMode = mode;
     // Android'de P5 algısı track üstverisinden çalışır; kullanıcının DV
@@ -444,10 +455,19 @@ class AdvancedPlaybackController {
   /// sonradan değişirse [setHdrMode], kod çözme kipi değişirse
   /// [setHardwareDecoding] filtreyi uygun varyantla yeniden uygular.
   Future<void> setDolbyVisionReshaping(bool enabled) async {
+    if (androidCompatibilityMode && enabled) return;
+    if (defaultTargetPlatform == TargetPlatform.android &&
+        enabled &&
+        dolbyVisionReshaping &&
+        dvReshapeStatus != DvReshapeStatus.failed) {
+      return;
+    }
+    final revision = ++_dvRevision;
     // Linux'ta sistem libmpv'sine bağlanılır (Ubuntu 24.04'ün mpv'si
     // libplacebo'ludur); derleme filtresizse çalışma zamanı doğrulaması
     // devreye girip SDR'e güvenle düşer.
-    final platformSupported = defaultTargetPlatform == TargetPlatform.macOS ||
+    final platformSupported =
+        defaultTargetPlatform == TargetPlatform.macOS ||
         defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.windows ||
         defaultTargetPlatform == TargetPlatform.linux;
@@ -492,7 +512,7 @@ class AdvancedPlaybackController {
     // Yeni bir kullanıcı denemesi: tanılama ve deneme merdiveni sıfırlanır.
     _dvDiagnostics.clear();
     _dvSoftwareRetried = false;
-    await _applyDvReshapeFilter();
+    await _applyDvReshapeFilter(revision: revision);
   }
 
   /// Filtreyi geçerli kip ve HDR hedefiyle uygular; çalışma zamanı izleme
@@ -503,7 +523,11 @@ class AdvancedPlaybackController {
   /// d3d11va donanım kareleri libplacebo'ya doğrudan giremez ve hwdownload
   /// bazı sürücülerde dovi üstverisini düşürür; yazılım çözme (hevcdec.c
   /// set_side_data) üstveriyi her karede taşır.
-  Future<void> _applyDvReshapeFilter({bool forceSoftware = false}) async {
+  Future<void> _applyDvReshapeFilter({
+    bool forceSoftware = false,
+    int? revision,
+  }) async {
+    final activeRevision = revision ?? _dvRevision;
     _setDvReshapeStatus(DvReshapeStatus.applying);
     _armDvWatch();
     try {
@@ -519,24 +543,33 @@ class AdvancedPlaybackController {
         // Yedek donanım varyantı yok; merdiven tek denemedir ve etiket de
         // doğru olsun diye yazılım bayrağı baştan kurulur.
         _dvSoftwareRetried = true;
+        if (activeRevision != _dvRevision) return;
         await _backend.setProperty('hwdec', 'no');
+        if (activeRevision != _dvRevision) return;
         await _backend.setProperty('vf', dvReshapeFilterAndroid);
       } else if (forceSoftware) {
+        if (activeRevision != _dvRevision) return;
         await _backend.setProperty('hwdec', 'no');
+        if (activeRevision != _dvRevision) return;
         await _backend.setProperty(
           'vf',
           _dvReshapeFilterFor(hdrMode, forceSoftware: true),
         );
       } else {
+        if (activeRevision != _dvRevision) return;
         await _backend.setProperty('vf', _dvReshapeFilterFor(hdrMode));
       }
+      if (activeRevision != _dvRevision) return;
       dolbyVisionReshaping = true;
       _dvWatchTimer = Timer(dvWatchWindow, () {
-        unawaited(_verifyDvFilterOutput());
+        unawaited(_verifyDvFilterOutput(activeRevision));
       });
     } catch (_) {
       // Filtre bu derlemede yoksa/yazım reddedildiyse başarısızlık yolu.
-      await _handleDvFailure('vf/hwdec özellik yazımı reddedildi');
+      await _handleDvFailure(
+        'vf/hwdec özellik yazımı reddedildi',
+        revision: activeRevision,
+      );
     }
   }
 
@@ -546,43 +579,96 @@ class AdvancedPlaybackController {
   /// kilitlenme (örn. Xclipse 920'de Vulkan init) mpv'nin oynatma döngüsünü
   /// dondurur — bu durumda hata satırı ASLA gelmez ve özellik sorgusu da
   /// yanıt vermez; sorgunun zaman aşımı kilitlenmenin kanıtıdır.
-  Future<void> _verifyDvFilterOutput() async {
-    if (dvReshapeStatus != DvReshapeStatus.applying) return;
+  Future<void> _verifyDvFilterOutput([int? revision]) async {
+    final activeRevision = revision ?? _dvRevision;
+    if (activeRevision != _dvRevision ||
+        dvReshapeStatus != DvReshapeStatus.applying) {
+      return;
+    }
     String fmt;
+    String outFmt;
+    var width = 0;
+    var height = 0;
+    var gamma = '';
     try {
-      // Giriş tarafı sorğulanır: video-out-params eski bir yapılandırmadan
-      // kalma olabilir (yanlış "etkin"); video-params yalnız kare akışı
-      // gerçekten varsa dolu olur.
+      // Require both decoded input and actual render output. The latter can be
+      // empty while audio continues, which is exactly the silent black-screen
+      // failure mode this verification is meant to catch.
       fmt = await _backend
           .getProperty('video-params/pixelformat')
+          .timeout(dvVerifyTimeout);
+      outFmt = await _backend
+          .getProperty('video-out-params/pixelformat')
+          .timeout(dvVerifyTimeout);
+      width =
+          int.tryParse(
+            await _backend
+                .getProperty('video-out-params/w')
+                .timeout(dvVerifyTimeout),
+          ) ??
+          0;
+      height =
+          int.tryParse(
+            await _backend
+                .getProperty('video-out-params/h')
+                .timeout(dvVerifyTimeout),
+          ) ??
+          0;
+      gamma = await _backend
+          .getProperty('video-out-params/gamma')
           .timeout(dvVerifyTimeout);
     } on TimeoutException {
       // Oynatma döngüsü kilitli: uygulama içi merdivenle kurtarılamaz
       // (kilitli motora sonradan yazılan vf/hwdec işlenmez). Bu oturumda
       // filtre kara listeye alınır; kullanıcı içeriği kapatıp açınca
       // düzeltmesiz ama izlenebilir oynatma (SDR ton eşli) elde eder.
+      if (activeRevision != _dvRevision) return;
       _dvSessionBlacklisted = true;
       _recordDvDiagnostic(
         'motor yanıt vermiyor (filtre kilitlendi) — içeriği kapatıp '
         'yeniden açın; DV düzeltmesi bu oturumda devre dışı bırakıldı',
       );
-      await _handleDvFailure('video-params sorgusu zaman aşımı (kilitlenme)');
+      await _handleDvFailure(
+        'video-params sorgusu zaman aşımı (kilitlenme)',
+        revision: activeRevision,
+      );
       return;
     } catch (_) {
       fmt = '';
+      outFmt = '';
+      gamma = '';
+      width = 0;
+      height = 0;
     }
-    if (fmt.trim().isNotEmpty) {
+    if (activeRevision != _dvRevision) return;
+    final expectedAndroidFormat = outFmt.trim() == 'yuv420p';
+    final gammaValid =
+        gamma.trim().isNotEmpty &&
+        !const {'pq', 'hlg'}.contains(gamma.trim().toLowerCase());
+    final outputReady =
+        fmt.trim().isNotEmpty &&
+        outFmt.trim().isNotEmpty &&
+        width > 0 &&
+        height > 0 &&
+        gammaValid &&
+        (defaultTargetPlatform != TargetPlatform.android ||
+            expectedAndroidFormat);
+    if (outputReady) {
       _setDvReshapeStatus(DvReshapeStatus.active);
       // Doğrulanan biçim zincirini tanılamaya düş: uzaktan kök analizinde
       // "siyah ekran" bildirimi gelirse pazarlık edilmiş zincir belirleyici
       // olur (örn. ES yolunun işleyemediği 10-bit çıkış).
       final hw = await _readPropertySafe('hwdec-current');
-      final outFmt = await _readPropertySafe('video-out-params/pixelformat');
+      final effectiveOutFmt = outFmt.trim().isEmpty ? '?' : outFmt.trim();
       _recordDvDiagnostic(
-        'etkin zincir: hwdec=$hw, giris=${fmt.trim()}, cikis=$outFmt',
+        'etkin zincir: hwdec=$hw, giris=${fmt.trim()}, cikis=$effectiveOutFmt',
       );
     } else {
-      await _handleDvFailure('video-params boş — kare akışı yok (filtre çıkış üretmedi)');
+      await _handleDvFailure(
+        'video çıkışı doğrulanamadı: giris=${fmt.trim()}, '
+        'cikis=$outFmt, ${width}x$height, gamma=$gamma',
+        revision: activeRevision,
+      );
     }
   }
 
@@ -601,24 +687,32 @@ class AdvancedPlaybackController {
   /// kurulur; Windows'ta ilk hatada yazılıma düşülür) yazılım çözmeyle bir
   /// kez yeniden dener; son denemede (veya macOS'ta) filtreyi temizleyip
   /// eski davranışa döner ve durumu failed yapar.
-  Future<void> _handleDvFailure(String reason) async {
+  Future<void> _handleDvFailure(String reason, {int? revision}) async {
+    final activeRevision = revision ?? _dvRevision;
+    if (activeRevision != _dvRevision) return;
     _dvWatchTimer?.cancel();
     _recordDvDiagnostic(reason);
-    final retryWithSoftware = !_dvSoftwareRetried &&
-        (defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.windows);
+    final retryWithSoftware =
+        !_dvSoftwareRetried && defaultTargetPlatform == TargetPlatform.windows;
     if (retryWithSoftware) {
       _dvSoftwareRetried = true;
       _recordDvDiagnostic(
         'donanım yolu başarısız; yazılım çözme ile yeniden deneniyor',
       );
-      await _applyDvReshapeFilter(forceSoftware: true);
+      await _applyDvReshapeFilter(
+        forceSoftware: true,
+        revision: activeRevision,
+      );
       return;
     }
+    if (activeRevision != _dvRevision) return;
     dolbyVisionReshaping = false;
     await _trySetProperty('vf', '');
     if (defaultTargetPlatform == TargetPlatform.android) {
-      await _trySetProperty('hwdec', 'mediacodec');
+      await _trySetProperty(
+        'hwdec',
+        hardwareDecoding ? hwdecEnabledValue : 'no',
+      );
     } else if (_dvSoftwareRetried) {
       // Yazılım denemesi de başarısız oldu; donanım kipi özgün değerine döner.
       await _trySetProperty('hwdec', hwdecEnabledValue);
@@ -657,14 +751,19 @@ class AdvancedPlaybackController {
     // sayılır (yeniden giriş koruması).
     if (_dvFailureHandling) return;
     _dvFailureHandling = true;
-    unawaited(_handleDvFailureAfterSettle(line.trim()));
+    unawaited(_handleDvFailureAfterSettle(line.trim(), revision: _dvRevision));
   }
 
-  Future<void> _handleDvFailureAfterSettle(String reason) async {
+  Future<void> _handleDvFailureAfterSettle(
+    String reason, {
+    int? revision,
+  }) async {
+    final activeRevision = revision ?? _dvRevision;
     try {
       // Patlama süresince gelen satırlar yalnız tanılamaya kaydedilir.
       await Future<void>.delayed(dvFailureSettleWindow);
-      await _handleDvFailure(reason);
+      if (activeRevision != _dvRevision) return;
+      await _handleDvFailure(reason, revision: activeRevision);
     } finally {
       _dvFailureHandling = false;
     }
@@ -755,10 +854,49 @@ class AdvancedPlaybackController {
   }
 
   Future<void> setHardwareDecoding(bool enabled) async {
+    if (androidCompatibilityMode && enabled) return;
     await _backend.setProperty('hwdec', enabled ? hwdecEnabledValue : 'no');
     hardwareDecoding = enabled;
     if (dolbyVisionReshaping) {
       await setDolbyVisionReshaping(true);
+    }
+  }
+
+  /// Opt-in software/SDR recovery for black or incorrect Android video. It
+  /// never changes vo, subtitles, canvas or audio preferences.
+  Future<void> setAndroidCompatibilityMode(bool enabled) async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    if (enabled) {
+      if (androidCompatibilityMode) return;
+      _hdrBeforeCompatibility = hdrMode;
+      _hardwareBeforeCompatibility = hardwareDecoding;
+      androidCompatibilityMode = true;
+      await setDolbyVisionReshaping(false);
+      await setHdrMode(HdrMode.sdr);
+      await _trySetProperty('vf', '');
+      // This write must remain last: DV disable/failure paths may restore
+      // MediaCodec, but compatibility mode explicitly stays in software.
+      await _backend.setProperty('hwdec', 'no');
+      hardwareDecoding = false;
+      return;
+    }
+
+    if (!androidCompatibilityMode) return;
+    androidCompatibilityMode = false;
+    final previousHardware = _hardwareBeforeCompatibility;
+    final previousHdr = _hdrBeforeCompatibility;
+    _hardwareBeforeCompatibility = null;
+    _hdrBeforeCompatibility = null;
+    if (previousHardware == false) {
+      await setHardwareDecoding(false);
+    } else {
+      await setHardwareDecoding(true);
+    }
+    if (previousHdr != null && previousHdr != HdrMode.sdr) {
+      final capabilities = await detectHdrCapabilities();
+      if (capabilities.supports(previousHdr)) {
+        await setHdrMode(previousHdr);
+      }
     }
   }
 
@@ -772,12 +910,12 @@ class AdvancedPlaybackController {
   /// SDR'i destekleyen boş bir sonuç döner.
   Future<HdrCapabilities> detectHdrCapabilities() async {
     try {
-      final primaries = (await _backend.getProperty('video-params/primaries'))
-          .trim()
-          .toLowerCase();
-      final gamma = (await _backend.getProperty('video-params/gamma'))
-          .trim()
-          .toLowerCase();
+      final primaries = (await _backend.getProperty(
+        'video-params/primaries',
+      )).trim().toLowerCase();
+      final gamma = (await _backend.getProperty(
+        'video-params/gamma',
+      )).trim().toLowerCase();
       final hdrSignal =
           primaries.contains('bt.2020') || gamma == 'pq' || gamma == 'hlg';
       var hdr10StaticMetadata = false;
@@ -811,13 +949,13 @@ class AdvancedPlaybackController {
           0;
       for (var i = 0; i < count; i++) {
         try {
-          final type = (await _backend.getProperty('track-list/$i/type'))
-              .trim();
+          final type = (await _backend.getProperty(
+            'track-list/$i/type',
+          )).trim();
           if (type != 'video') continue;
           final raw = (await _backend.getProperty(
                 'track-list/$i/dolby-vision-profile',
-              ))
-              .trim();
+          )).trim();
           final profile = int.tryParse(raw) ?? double.tryParse(raw)?.toInt();
           if (profile != null && profile > 0) return profile;
         } catch (_) {
@@ -1079,6 +1217,12 @@ class AdvancedPlaybackController {
     await clearLoop();
     await setRate(1.0);
     await resetCanvasTransform();
+    if (androidCompatibilityMode) {
+      await setHdrMode(HdrMode.sdr);
+      await _trySetProperty('vf', '');
+      await _backend.setProperty('hwdec', 'no');
+      hardwareDecoding = false;
+    }
   }
 
   static double mpvZoomForScale(double scale) => math.log(scale) / math.ln2;

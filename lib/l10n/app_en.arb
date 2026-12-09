@@ -296,6 +296,8 @@
   "decodingLabel": "Decoding",
   "decodingHardware": "Hardware",
   "decodingSoftware": "Software",
+  "compatibilityPlaybackLabel": "Compatibility playback",
+  "compatibilityPlaybackHint": "For black or incorrect video. Uses software decoding and SDR, and disables HDR/Dolby Vision output and video/DV filters. CPU use may increase; Dolby Vision colors may be inaccurate.",
   "dynamicRangeLabel": "Dynamic range",
   "hdrInfoText": "Only the formats carried by the content can be selected; the others are disabled. When SDR is selected, HDR content is tone-mapped to bt.709 (BT.2390 + peak detect). HDR10+ is disabled because libmpv cannot detect its dynamic metadata; Dolby Vision is supported on profiles that include an HDR10 base layer.",
   "doneLabel": "Done",

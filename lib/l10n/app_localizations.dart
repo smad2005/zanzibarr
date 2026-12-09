@@ -1160,6 +1160,18 @@ abstract class AppLocalizations {
   /// **'Software'**
   String get decodingSoftware;
 
+  /// No description provided for @compatibilityPlaybackLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Compatibility playback'**
+  String get compatibilityPlaybackLabel;
+
+  /// No description provided for @compatibilityPlaybackHint.
+  ///
+  /// In en, this message translates to:
+  /// **'For black or incorrect video. Uses software decoding and SDR, and disables HDR/Dolby Vision output and video/DV filters. CPU use may increase; Dolby Vision colors may be inaccurate.'**
+  String get compatibilityPlaybackHint;
+
   /// No description provided for @dynamicRangeLabel.
   ///
   /// In en, this message translates to:
