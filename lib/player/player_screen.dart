@@ -2368,12 +2368,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   void _revealControls() {
     _controlsTimer?.cancel();
     if (mounted && !_controlsVisible) setState(() => _controlsVisible = true);
-    if (_playing &&
-        !_scrubbing &&
-        !_canvasEditing &&
-        !_subtitleControlsVisible) {
+    if (!_scrubbing && !_canvasEditing && !_subtitleControlsVisible) {
       _controlsTimer = Timer(const Duration(milliseconds: 2800), () {
-        if (!mounted || !_playing || _scrubbing || _canvasEditing) return;
+        if (!mounted || _scrubbing || _canvasEditing) return;
         setState(() => _controlsVisible = false);
         _refocusKeyboardRoot();
       });
@@ -2394,7 +2391,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _revealControls();
       return;
     }
-    if (_playing && !_canvasEditing && !_subtitleControlsVisible) {
+    if (!_canvasEditing && !_subtitleControlsVisible) {
       _controlsTimer?.cancel();
       setState(() => _controlsVisible = false);
       _refocusKeyboardRoot();

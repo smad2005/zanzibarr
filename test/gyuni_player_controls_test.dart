@@ -8,6 +8,8 @@ import 'package:zanzibarr/player/gyuni_player_controls.dart';
 import 'l10n_test_helper.dart';
 
 Widget _buildChrome({
+  bool visible = true,
+  bool ready = true,
   bool playing = true,
   bool buffering = false,
   double volume = 80,
@@ -32,8 +34,8 @@ Widget _buildChrome({
         width: 780,
         height: 500,
         child: GyuniPlayerChrome(
-          visible: true,
-          ready: true,
+          visible: visible,
+          ready: ready,
           playing: playing,
           buffering: buffering,
           periodicInfoVisible: false,
@@ -143,6 +145,24 @@ void main() {
     expect(activities, 2);
 
     await mouse.removePointer();
+  });
+
+  testWidgets('duraklatmada visible false iken chrome gizlenir, hazır değilken görünür', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildChrome(playing: false, visible: false));
+    expect(
+      tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity,
+      0,
+    );
+
+    await tester.pumpWidget(
+      _buildChrome(playing: false, visible: false, ready: false),
+    );
+    expect(
+      tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity,
+      1,
+    );
   });
 
   testWidgets('çift tık sol/sağ bölgede seek, ortada tam ekran tetikler', (

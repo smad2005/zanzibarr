@@ -175,7 +175,7 @@ class GyuniPlayerChrome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final editorActive = editorOverlay != null;
-    final chromeVisible = !editorActive && (visible || !playing || !ready);
+    final chromeVisible = !editorActive && (visible || !ready);
     // onDoubleTapDown ve onDoubleTap aynı jest dizisinde art arda tetiklenir
     // ve aynı build'in closure'ını paylaşır; çift tık konumu state tutmadan
     // güvenle okunur.
