@@ -11,6 +11,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Ensure unzip is available
+        shell: pwsh
+        run: |
+          $candidates = @(
+            "$env:ProgramFiles\Git\usr\bin",
+            "${env:ProgramFiles(x86)}\Git\usr\bin",
+            "C:\ProgramData\chocolatey\bin"
+          )
+          $gitCommand = Get-Command git -ErrorAction SilentlyContinue
+          if ($gitCommand) {
+            $candidates += Join-Path (Split-Path (Split-Path $gitCommand.Source)) "usr\bin"
+          }
+          $unzipDir = $candidates |
+            Where-Object { Test-Path (Join-Path $_ "unzip.exe") } |
+            Select-Object -First 1
+          if (-not $unzipDir) {
+            choco install unzip -y
+            $unzipDir = "C:\ProgramData\chocolatey\bin"
+          }
+          "$unzipDir" >> $env:GITHUB_PATH
+          $env:PATH = "$unzipDir;$env:PATH"
+          unzip -v | Select-Object -First 1
+
       # Yerel geliştirme sürümüyle aynı Flutter (pubspec.lock üretimiyle uyum).
       - uses: subosito/flutter-action@v2
         with:
