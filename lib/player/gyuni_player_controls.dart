@@ -75,6 +75,7 @@ class GyuniPlayerChrome extends StatelessWidget {
     this.onEpisodeSwitch,
     this.hasMultipleEpisodes = false,
     this.showChapters = true,
+    this.doubleTapEnabled = true,
   });
 
   final bool visible;
@@ -87,6 +88,7 @@ class GyuniPlayerChrome extends StatelessWidget {
   final bool subtitleControlsActive;
   final bool videoFill;
   final bool pictureInPictureSupported;
+  final bool doubleTapEnabled;
 
   final List<Chapter> chapters;
   final ValueChanged<Duration> onChapterTap;
@@ -190,10 +192,10 @@ class GyuniPlayerChrome extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onTap: editorActive ? null : onVideoTap,
-        onDoubleTapDown: editorActive
+        onDoubleTapDown: editorActive || !doubleTapEnabled
             ? null
             : (details) => doubleTapPosition = details.localPosition,
-        onDoubleTap: editorActive
+        onDoubleTap: editorActive || !doubleTapEnabled
             ? null
             : () => _handleVideoDoubleTap(context, doubleTapPosition),
         child: Stack(

@@ -10,6 +10,7 @@ import 'l10n_test_helper.dart';
 Widget _buildChrome({
   bool visible = true,
   bool ready = true,
+  bool doubleTapEnabled = true,
   bool playing = true,
   bool buffering = false,
   double volume = 80,
@@ -36,6 +37,7 @@ Widget _buildChrome({
         child: GyuniPlayerChrome(
           visible: visible,
           ready: ready,
+          doubleTapEnabled: doubleTapEnabled,
           playing: playing,
           buffering: buffering,
           periodicInfoVisible: false,
@@ -189,6 +191,32 @@ void main() {
     await _doubleTapAt(tester, const Offset(390, 250));
     expect(fullscreenToggles, 1);
     expect(seeks, [-1, 1]);
+  });
+
+  testWidgets('çift dokunma kapalıyken tek dokunma gecikmesiz tetikler', (
+    tester,
+  ) async {
+    var taps = 0;
+    final seeks = <int>[];
+    var fullscreenToggles = 0;
+    await tester.pumpWidget(
+      _buildChrome(
+        doubleTapEnabled: false,
+        onVideoTap: () => taps++,
+        onDoubleTapSeek: seeks.add,
+        onToggleFullscreen: () => fullscreenToggles++,
+      ),
+    );
+
+    await tester.tapAt(const Offset(690, 250));
+    await tester.pump();
+    expect(taps, 1);
+    expect(seeks, isEmpty);
+
+    await tester.tapAt(const Offset(390, 250));
+    await tester.pump();
+    expect(taps, 2);
+    expect(fullscreenToggles, 0);
   });
 
   testWidgets('ara belleğe alma göstergesi merkezde tekil görünür', (
