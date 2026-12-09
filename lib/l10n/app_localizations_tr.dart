@@ -592,6 +592,13 @@ class AppLocalizationsTr extends AppLocalizations {
   String get decodingSoftware => 'Yazılım';
 
   @override
+  String get compatibilityPlaybackLabel => 'Uyumluluk oynatması';
+
+  @override
+  String get compatibilityPlaybackHint =>
+      'Siyah veya bozuk görüntü için yazılım çözme ve SDR kullanır; HDR/Dolby Vision çıkışı ile video/DV filtrelerini kapatır. İşlemci kullanımı artabilir ve Dolby Vision renkleri hatalı olabilir.';
+
+  @override
   String get dynamicRangeLabel => 'Dinamik aralık';
 
   @override

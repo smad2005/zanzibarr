@@ -183,6 +183,8 @@
   "decodingLabel": "Kod çözme",
   "decodingHardware": "Donanım",
   "decodingSoftware": "Yazılım",
+  "compatibilityPlaybackLabel": "Uyumluluk oynatması",
+  "compatibilityPlaybackHint": "Siyah veya bozuk görüntü için yazılım çözme ve SDR kullanır; HDR/Dolby Vision çıkışı ile video/DV filtrelerini kapatır. İşlemci kullanımı artabilir ve Dolby Vision renkleri hatalı olabilir.",
   "dynamicRangeLabel": "Dinamik aralık",
   "hdrInfoText": "İçeriğin taşıdığı formatlar seçilebilir, diğerleri pasiftir. SDR seçiliyken HDR içerik bt.709'a ton eşlenir (BT.2390 + peak detect). HDR10+ dinamik üstverisi libmpv tarafından algılanamadığı için pasiftir; Dolby Vision, HDR10 taban katmanı bulunan profillerde desteklenir.",
   "doneLabel": "Bitti",

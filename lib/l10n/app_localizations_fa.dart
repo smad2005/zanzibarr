@@ -592,6 +592,13 @@ class AppLocalizationsFa extends AppLocalizations {
   String get decodingSoftware => 'نرم‌افزاری';
 
   @override
+  String get compatibilityPlaybackLabel => 'Compatibility playback';
+
+  @override
+  String get compatibilityPlaybackHint =>
+      'For black or incorrect video. Uses software decoding and SDR, and disables HDR/Dolby Vision output and video/DV filters. CPU use may increase; Dolby Vision colors may be inaccurate.';
+
+  @override
   String get dynamicRangeLabel => 'محدوده دینامیک';
 
   @override
