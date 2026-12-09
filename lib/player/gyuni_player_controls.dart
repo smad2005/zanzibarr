@@ -12,6 +12,8 @@ export 'player_format.dart' show formatPlayerDuration, formatPlayerRate;
 
 const _accent = Color(0xFFFF453A);
 
+const _mouseActivityRevealDistance = 24.0;
+
 class GyuniPlayerChrome extends StatelessWidget {
   const GyuniPlayerChrome({
     super.key,
@@ -178,14 +180,13 @@ class GyuniPlayerChrome extends StatelessWidget {
     // ve aynı build'in closure'ını paylaşır; çift tık konumu state tutmadan
     // güvenle okunur.
     Offset? doubleTapPosition;
-    return MouseRegion(
+    return _MouseActivityRegion(
       cursor: editorActive
           ? MouseCursor.defer
           : chromeVisible
           ? SystemMouseCursors.basic
           : SystemMouseCursors.none,
-      onEnter: (_) => onActivity(),
-      onHover: (_) => onActivity(),
+      onActivity: onActivity,
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onTap: editorActive ? null : onVideoTap,
@@ -292,6 +293,46 @@ class GyuniPlayerChrome extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _MouseActivityRegion extends StatefulWidget {
+  const _MouseActivityRegion({
+    required this.cursor,
+    required this.onActivity,
+    required this.child,
+  });
+
+  final MouseCursor cursor;
+  final VoidCallback onActivity;
+  final Widget child;
+
+  @override
+  State<_MouseActivityRegion> createState() => _MouseActivityRegionState();
+}
+
+class _MouseActivityRegionState extends State<_MouseActivityRegion> {
+  Offset? _activityAnchor;
+
+  void _handleActivity(PointerEvent event) {
+    final position = event.position;
+    final anchor = _activityAnchor;
+    if (anchor != null &&
+        (position - anchor).distance < _mouseActivityRevealDistance) {
+      return;
+    }
+    _activityAnchor = position;
+    widget.onActivity();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: widget.cursor,
+      onEnter: _handleActivity,
+      onHover: _handleActivity,
+      child: widget.child,
     );
   }
 }

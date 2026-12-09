@@ -12,6 +12,7 @@ Widget _buildChrome({
   bool buffering = false,
   double volume = 80,
   VoidCallback? onVideoTap,
+  VoidCallback? onActivity,
   ValueChanged<int>? onDoubleTapSeek,
   VoidCallback? onToggleFullscreen,
   ValueChanged<double>? onVolumeChanged,
@@ -44,7 +45,7 @@ Widget _buildChrome({
           tracks: const Tracks(),
           selectedTrack: const Track(),
           volume: volume,
-          onActivity: () {},
+          onActivity: onActivity ?? () {},
           onVideoTap: onVideoTap ?? () {},
           onTogglePlay: () {},
           onClose: () {},
@@ -118,6 +119,30 @@ void main() {
     await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
 
     expect(taps, 1);
+  });
+
+  testWidgets('fare mikro hareketleri onActivity tetiklemez, eşik aşımı tetikler', (
+    tester,
+  ) async {
+    var activities = 0;
+    await tester.pumpWidget(_buildChrome(onActivity: () => activities++));
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(390, 250));
+    await tester.pump();
+    expect(activities, 1);
+
+    await mouse.moveTo(const Offset(395, 252));
+    await mouse.moveTo(const Offset(387, 248));
+    await mouse.moveTo(const Offset(393, 251));
+    await tester.pump();
+    expect(activities, 1);
+
+    await mouse.moveTo(const Offset(421, 250));
+    await tester.pump();
+    expect(activities, 2);
+
+    await mouse.removePointer();
   });
 
   testWidgets('çift tık sol/sağ bölgede seek, ortada tam ekran tetikler', (
