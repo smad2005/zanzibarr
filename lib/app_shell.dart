@@ -21,19 +21,51 @@ import 'settings/indexer_settings.dart';
 import 'settings/settings_screen.dart';
 import 'settings/ui_preferences.dart';
 
-Future<void> _initializeNativeEngine(
-  UiPreferencesController uiPreferences,
-) async {
+const _nativeTvOs = String.fromEnvironment('ZANZIBARR_TV_OS');
+
+Future<void> waitForStartupFrame({Future<void>? frame}) =>
+    (frame ?? WidgetsBinding.instance.endOfFrame).timeout(
+      const Duration(milliseconds: 750),
+      onTimeout: () {},
+    );
+
+Future<void> initializeNativeEngine(
+  UiPreferencesController uiPreferences, {
+  Future<void> Function()? engineInitializer,
+}) async {
+  final watch = Stopwatch()..start();
   // Tercih deposu hatas─▒ (├╢r. Android Keystore anahtar─▒ yeniden kurulumda
   // ge├зersizle┼Яti) motorun a├з─▒lmas─▒n─▒ engellemez; varsay─▒lanlarla devam edilir.
   final preferencesLoaded = uiPreferences.load().catchError((Object error) {
     debugPrint('uiPreferences y├╝klenemedi, varsay─▒lanlarla devam: $error');
   });
-  await Future.wait([initializeNativeRustEngine(), preferencesLoaded]);
-  final doh = await DohSettingsStore()
-      .load()
-      .catchError((Object error) => DohSettings.defaults);
-  configureDoh(endpoint: doh.endpoint);
+  final engine = (engineInitializer ?? initializeNativeRustEngine)();
+  unawaited(
+    engine.then(
+      (_) {
+        final ms = watch.elapsedMilliseconds;
+        debugPrint('engine ready in $ms ms');
+      },
+      onError: (Object error, StackTrace stack) {
+        final ms = watch.elapsedMilliseconds;
+        debugPrint('engine failed to start ($ms ms): $error');
+        debugPrintStack(stackTrace: stack);
+      },
+    ),
+  );
+  unawaited(
+    preferencesLoaded.then((_) {
+      final ms = watch.elapsedMilliseconds;
+      debugPrint('preferences ready in $ms ms');
+    }),
+  );
+  await engine;
+  if (engineInitializer == null) {
+    final doh = await DohSettingsStore()
+        .load()
+        .catchError((Object error) => DohSettings.defaults);
+    configureDoh(endpoint: doh.endpoint);
+  }
 }
 
 /// ─░lk native ├зa─Яr─▒ hata verse veya tak─▒lsa bile bo┼Я pencere yerine anla┼Я─▒l─▒r
@@ -57,17 +89,36 @@ class ZanzibarrBootstrap extends StatefulWidget {
 }
 
 class _ZanzibarrBootstrapState extends State<ZanzibarrBootstrap> {
-  late Future<void> _initialization = _startInitialization();
+  late Future<void> _initialization = _initializeAfterFirstFrame();
 
-  Future<void> _startInitialization() => Future<void>.sync(
-    widget.initialize ??
-        () => _initializeNativeEngine(
-          widget.uiPreferences ?? UiPreferencesController(UiPreferencesStore()),
-        ),
-  ).timeout(const Duration(seconds: 25));
+  Future<void> _initializeAfterFirstFrame() async {
+    // Paint the startup/error surface before any synchronous dlopen/FRB work.
+    // A timeout cannot interrupt a blocked native call, so the first frame and
+    // Tizen's separate UI thread policy are deliberate parts of launch safety.
+    await waitForStartupFrame();
+    await _startInitialization();
+  }
+
+  Future<void>? _operation;
+
+  Future<void> _startInitialization() {
+    // A timeout only stops the UI from waiting; it cannot cancel native FRB
+    // initialization. Retry attaches to that same operation rather than
+    // invoking RustLib.init twice while the first reply is still pending.
+    final operation = _operation ??= Future<void>.sync(
+      widget.initialize ??
+          () => initializeNativeEngine(
+            widget.uiPreferences ??
+                UiPreferencesController(UiPreferencesStore()),
+          ),
+    );
+    return operation.timeout(const Duration(seconds: 25));
+  }
 
   void _retry() {
-    setState(() => _initialization = _startInitialization());
+    setState(() {
+      _initialization = _startInitialization();
+    });
   }
 
   @override
@@ -83,12 +134,14 @@ class _ZanzibarrBootstrapState extends State<ZanzibarrBootstrap> {
               : null,
         );
       }
+      final failed =
+          snapshot.connectionState == ConnectionState.done && snapshot.hasError;
       return ZanzibarrApp(
         uiPreferences: widget.uiPreferences,
         home: _EngineStartupView(
-          failed: snapshot.hasError,
-          error: snapshot.hasError ? snapshot.error : null,
-          onRetry: snapshot.hasError ? _retry : null,
+          failed: failed,
+          error: failed ? snapshot.error : null,
+          onRetry: failed ? _retry : null,
         ),
       );
     },
@@ -426,7 +479,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     _loadHistory();
     if (Platform.isAndroid) unawaited(_listenForOpenedFiles());
     // A├з─▒l─▒┼Яta yeni s├╝r├╝m kontrol├╝; bulunursa diyalog g├╢sterilir.
-    unawaited(_checkForUpdate());
+    if (_nativeTvOs.isEmpty) unawaited(_checkForUpdate());
   }
 
   @override
