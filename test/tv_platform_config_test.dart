@@ -58,6 +58,12 @@ void main() {
       expect(manifest, contains('http://tizen.org/privilege/mediastorage'));
       expect(manifest, contains('http://tizen.org/privilege/externalstorage'));
       expect(manifest, contains('<label>Zanzibarr</label>'));
+      expect(
+        manifest,
+        contains(
+          '<metadata key="http://tizen.org/metadata/flutter_tizen/enable_impeller" value="false"/>',
+        ),
+      );
     }
     expect(
       File('tizen/tizen-manifest.xml').readAsStringSync(),
@@ -84,10 +90,12 @@ void main() {
     expect(build, contains('ZANZIBARR_TIZEN_UI_THREAD_POLICY'));
     expect(build, contains('UI_THREAD_ENUM=Separate'));
     expect(build, contains('UI_THREAD_ENUM=Platform'));
+    expect(build, contains('ZANZIBARR_BUILD_LABEL'));
     final workflow = File('.github/workflows/tv-build.yml').readAsStringSync();
     expect(workflow, contains('tizen_ui_thread:'));
     expect(workflow, contains('default: separate'));
     expect(workflow, contains('ZANZIBARR_TIZEN_UI_THREAD_POLICY'));
+    expect(workflow, contains('59570348ff13a4ecf664cc63f160fb561a03fef1'));
   });
 
   test('Tizen secure storage creates its CKMC key lazily on first write', () {
@@ -101,6 +109,12 @@ void main() {
     expect(write, greaterThanOrEqualTo(0));
     expect(create, greaterThan(write));
     expect(encrypt, greaterThan(create));
+    expect(
+      source,
+      contains('std::optional<std::string> SecureStorage::Decrypt'),
+    );
+    expect(source, contains('result != CKMC_ERROR_NONE'));
+    expect(source, contains('if (value.has_value())'));
   });
 
   test('webOS native player configuration enables the video plane', () {

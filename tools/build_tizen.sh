@@ -44,8 +44,8 @@ WORK="$($ROOT/tools/prepare_tv_workdir.sh tizen | tail -1)"
 # upstream-recommended separate UI thread; a manual CI dispatch can select the
 # platform thread without changing the committed runner default.
 case "${ZANZIBARR_TIZEN_UI_THREAD_POLICY:-separate}" in
-  separate) UI_THREAD_ENUM=Separate ;;
-  platform) UI_THREAD_ENUM=Platform ;;
+  separate) UI_THREAD_ENUM=Separate; UI_THREAD_ID=separate ;;
+  platform) UI_THREAD_ENUM=Platform; UI_THREAD_ID=platform ;;
   *) echo "error: ZANZIBARR_TIZEN_UI_THREAD_POLICY must be separate or platform" >&2; exit 2 ;;
 esac
 python3 - "$WORK/tizen/App.cs" "$UI_THREAD_ENUM" <<'PY'
@@ -65,6 +65,7 @@ if text.count(expected) != 1:
     raise SystemExit(f"Could not select Tizen UI thread policy: {policy}")
 path.write_text(text)
 PY
+BUILD_LABEL="$(git -C "$ROOT" rev-parse --short HEAD)-${UI_THREAD_ID}-skia"
 cleanup() {
   status=$?
   if [[ $status -eq 0 && "${ZANZIBARR_TV_KEEP_WORKDIR:-0}" != "1" ]]; then
@@ -129,7 +130,8 @@ flutter-tizen build tpk \
   --target lib/tv_main.dart \
   --target-arch arm \
   --device-profile tv \
-  --dart-define=ZANZIBARR_TV_OS=tizen
+  --dart-define=ZANZIBARR_TV_OS=tizen \
+  --dart-define=ZANZIBARR_BUILD_LABEL="$BUILD_LABEL"
 
 TPK="$(find "$WORK/build/tizen/tpk" -name '*.tpk' -print -quit)"
 test -n "$TPK" && test -f "$TPK"

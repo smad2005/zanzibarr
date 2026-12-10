@@ -22,6 +22,7 @@ import 'settings/settings_screen.dart';
 import 'settings/ui_preferences.dart';
 
 const _nativeTvOs = String.fromEnvironment('ZANZIBARR_TV_OS');
+const _startupBuildLabel = String.fromEnvironment('ZANZIBARR_BUILD_LABEL');
 
 /// Gives the startup view one frame to paint, but never lets a missing native
 /// frame prevent engine initialization and the error surface from running.
@@ -404,6 +405,18 @@ class _EngineStartupView extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
+                if (_startupBuildLabel.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _startupBuildLabel,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white24,
+                      fontSize: 10,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                ],
                 if (failed) ...[
                   const SizedBox(height: 8),
                   Text(
