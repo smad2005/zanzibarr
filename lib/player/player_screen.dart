@@ -22,11 +22,11 @@ import '../src/rust/api/repair.dart';
 import '../src/rust/api/streaming.dart';
 import '../src/rust/api/subtitles.dart'
     show OpenSubtitlesConfigDto, SubtitleDto, downloadOpensubtitles, searchOpensubtitles;
-import '../tv_focus.dart';
 import 'advanced_playback_controller.dart';
 import 'chapter.dart';
-import 'entry_picker.dart';
 import 'dv_setup_coordinator.dart';
+import 'entry_picker.dart';
+import 'external_player.dart';
 import 'gpu_adapter_service.dart';
 import 'gyuni_player_controls.dart';
 import 'media_preferences.dart';
@@ -352,6 +352,34 @@ class _PlayerScreenState extends State<PlayerScreen>
       (key.startsWith('rar:') ||
           key.startsWith('7z:') ||
           key.startsWith('probe:'));
+
+  Future<void> openInExternalPlayer() async {
+    final stream = _nativeStream;
+    if (stream == null) return;
+    try {
+      final opened = await openStreamInExternalPlayer(streamUrl: stream.url);
+      if (!opened) return;
+      await _saveHistoryPosition();
+      await _player.pause();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AppLocalizations.of(context).externalPlayerOpened),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(
+              context,
+            ).externalPlayerOpenFailed(error.toString()),
+          ),
+        ),
+      );
+    }
+  }
 
   @override
   void initState() {
@@ -4000,6 +4028,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                 castAvailable: _castAvailable,
                 casting: _casting,
                 onCast: _onCastButton,
+                onOpenExternalPlayer:
+                    defaultTargetPlatform == TargetPlatform.android
+                    ? openInExternalPlayer
+                    : null,
                 playButtonFocusNode: _playButtonFocusNode,
                 onActivity: _revealControls,
                 onVideoTap: _touchPrimary

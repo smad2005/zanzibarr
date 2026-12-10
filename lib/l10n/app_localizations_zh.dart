@@ -36,6 +36,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get advancedSettings => '高级设置';
 
   @override
+  String get openExternalPlayer => 'Open in external player';
+
+  @override
+  String get externalPlayerOpened =>
+      'Opened in external player. Local playback is paused.';
+
+  @override
+  String externalPlayerOpenFailed(String error) {
+    return 'Could not open external player: $error';
+  }
+
+  @override
   String get play => '播放';
 
   @override

@@ -9,6 +9,14 @@
   "themeDark": "Dark",
   "themeLight": "Light",
   "advancedSettings": "Advanced settings",
+  "openExternalPlayer": "Open in external player",
+  "externalPlayerOpened": "Opened in external player. Local playback is paused.",
+  "externalPlayerOpenFailed": "Could not open external player: {error}",
+  "@externalPlayerOpenFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
   "play": "Play",
   "pause": "Pause",
   "selectNzbAndPlay": "Select NZB and play",

@@ -9,6 +9,14 @@
   "themeDark": "Koyu",
   "themeLight": "Açık",
   "advancedSettings": "Gelişmiş ayarlar",
+  "openExternalPlayer": "Harici oynatıcıda aç",
+  "externalPlayerOpened": "Harici oynatıcıda açıldı. Yerel oynatma duraklatıldı.",
+  "externalPlayerOpenFailed": "Harici oynatıcı açılamadı: {error}",
+  "@externalPlayerOpenFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
   "play": "Oynat",
   "pause": "Duraklat",
   "selectNzbAndPlay": "NZB seç ve oynat",
