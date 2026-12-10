@@ -79,6 +79,17 @@ void main() {
     expect(baseCreate, greaterThan(policy));
   });
 
+  test('Tizen CI supports an explicit platform-thread diagnostic build', () {
+    final build = File('tools/build_tizen.sh').readAsStringSync();
+    expect(build, contains('ZANZIBARR_TIZEN_UI_THREAD_POLICY'));
+    expect(build, contains('UI_THREAD_ENUM=Separate'));
+    expect(build, contains('UI_THREAD_ENUM=Platform'));
+    final workflow = File('.github/workflows/tv-build.yml').readAsStringSync();
+    expect(workflow, contains('tizen_ui_thread:'));
+    expect(workflow, contains('default: separate'));
+    expect(workflow, contains('ZANZIBARR_TIZEN_UI_THREAD_POLICY'));
+  });
+
   test('Tizen secure storage creates its CKMC key lazily on first write', () {
     final source = File(
       'vendor/flutter_secure_storage_tizen/tizen/src/secure_storage.cc',
