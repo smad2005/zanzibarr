@@ -5,6 +5,15 @@ name: TV build
 # and native ARM/softfp compatibility without using production credentials.
 on:
   workflow_dispatch:
+    inputs:
+      tizen_ui_thread:
+        description: 'Tizen UI isolate thread policy (diagnostic A/B)'
+        required: true
+        default: separate
+        type: choice
+        options:
+          - separate
+          - platform
   workflow_call:
 
 jobs:
@@ -19,6 +28,7 @@ jobs:
     env:
       TIZEN_SDK: /home/runner/tizen-studio
       FLUTTER_TIZEN_HOME: /home/runner/work/flutter-tizen
+      ZANZIBARR_TIZEN_UI_THREAD_POLICY: ${{ inputs.tizen_ui_thread || 'separate' }}
     steps:
       - uses: actions/checkout@v4
 

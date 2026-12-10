@@ -23,6 +23,8 @@ import 'settings/ui_preferences.dart';
 
 const _nativeTvOs = String.fromEnvironment('ZANZIBARR_TV_OS');
 
+/// Gives the startup view one frame to paint, but never lets a missing native
+/// frame prevent engine initialization and the error surface from running.
 Future<void> waitForStartupFrame({Future<void>? frame}) =>
     (frame ?? WidgetsBinding.instance.endOfFrame).timeout(
       const Duration(milliseconds: 750),

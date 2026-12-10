@@ -55,6 +55,22 @@ void main() {
   });
 
   testWidgets(
+    'ilk native frame gelmese bile başlangıç beklemesi zamanında biter',
+    (tester) async {
+      var completed = false;
+      final never = Completer<void>();
+      final waiting = waitForStartupFrame(
+        frame: never.future,
+      ).then((_) => completed = true);
+
+      await tester.pump(const Duration(milliseconds: 800));
+
+      expect(completed, isTrue);
+      await waiting;
+    },
+  );
+
+  testWidgets(
     'timeout retry aynı native başlangıcı bekler ve double-init yapmaz',
     (tester) async {
       var starts = 0;

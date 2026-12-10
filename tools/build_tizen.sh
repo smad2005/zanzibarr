@@ -39,6 +39,32 @@ test -d "$SYSROOT" || {
 }
 
 WORK="$($ROOT/tools/prepare_tv_workdir.sh tizen | tail -1)"
+
+# Optional A/B diagnosis for physical TVs. Normal/release builds retain the
+# upstream-recommended separate UI thread; a manual CI dispatch can select the
+# platform thread without changing the committed runner default.
+case "${ZANZIBARR_TIZEN_UI_THREAD_POLICY:-separate}" in
+  separate) UI_THREAD_ENUM=Separate ;;
+  platform) UI_THREAD_ENUM=Platform ;;
+  *) echo "error: ZANZIBARR_TIZEN_UI_THREAD_POLICY must be separate or platform" >&2; exit 2 ;;
+esac
+python3 - "$WORK/tizen/App.cs" "$UI_THREAD_ENUM" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+policy = sys.argv[2]
+text = path.read_text()
+for current in ("Separate", "Platform"):
+    text = text.replace(
+        f"FlutterUIThreadPolicy.RunOn{current}Thread",
+        f"FlutterUIThreadPolicy.RunOn{policy}Thread",
+    )
+expected = f"UIThreadPolicy = FlutterUIThreadPolicy.RunOn{policy}Thread;"
+if text.count(expected) != 1:
+    raise SystemExit(f"Could not select Tizen UI thread policy: {policy}")
+path.write_text(text)
+PY
 cleanup() {
   status=$?
   if [[ $status -eq 0 && "${ZANZIBARR_TV_KEEP_WORKDIR:-0}" != "1" ]]; then
