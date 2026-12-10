@@ -26,6 +26,9 @@ void SecureStorage::Write(const std::string &key, const std::string &value) {
   // setup out of the native plugin constructor and application cold start.
   CreateAesKeyOnce();
   std::vector<uint8_t> encrypted = Encrypt(value);
+  if (encrypted.empty()) {
+    return;
+  }
 
   ckmc_raw_buffer_s write_buffer;
   write_buffer.data = encrypted.data();
@@ -50,8 +53,7 @@ std::optional<std::string> SecureStorage::Read(const std::string &key) {
                                  read_buffer->data + read_buffer->size);
   ckmc_buffer_free(read_buffer);
 
-  std::string decrypted = Decrypt(encrypted);
-  return decrypted;
+  return Decrypt(encrypted);
 }
 
 std::map<std::string, std::string> SecureStorage::ReadAll() {
@@ -60,7 +62,9 @@ std::map<std::string, std::string> SecureStorage::ReadAll() {
   std::map<std::string, std::string> map;
   for (const std::string &key : keys) {
     std::optional<std::string> value = Read(key);
-    map[key] = value.value();
+    if (value.has_value()) {
+      map[key] = value.value();
+    }
   }
 
   return map;
@@ -107,31 +111,45 @@ std::vector<uint8_t> SecureStorage::Encrypt(const std::string &value) {
   plain_buffer.size = value.length();
 
   ckmc_param_list_h params = nullptr;
-  ckmc_generate_new_params(CKMC_ALGO_AES_GCM, &params);
+  if (ckmc_generate_new_params(CKMC_ALGO_AES_GCM, &params) != CKMC_ERROR_NONE ||
+      params == nullptr) {
+    return {};
+  }
 
   std::vector<uint8_t> iv = GenerateRandomVector();
   ckmc_raw_buffer_s iv_buffer;
   iv_buffer.data = iv.data();
   iv_buffer.size = iv.size();
-  ckmc_param_list_set_buffer(params, CKMC_PARAM_ED_IV, &iv_buffer);
+  if (ckmc_param_list_set_buffer(params, CKMC_PARAM_ED_IV, &iv_buffer) !=
+      CKMC_ERROR_NONE) {
+    ckmc_param_list_free(params);
+    return {};
+  }
 
   ckmc_raw_buffer_s *encrypted_buffer = nullptr;
-  ckmc_encrypt_data(params, kSecureStorageAesKey, nullptr, plain_buffer,
-                    &encrypted_buffer);
+  int result = ckmc_encrypt_data(params, kSecureStorageAesKey, nullptr,
+                                 plain_buffer, &encrypted_buffer);
+  ckmc_param_list_free(params);
+  if (result != CKMC_ERROR_NONE || encrypted_buffer == nullptr) {
+    if (encrypted_buffer != nullptr) {
+      ckmc_buffer_free(encrypted_buffer);
+    }
+    return {};
+  }
 
   std::vector<uint8_t> encrypted(iv);
   encrypted.insert(encrypted.end(), encrypted_buffer->data,
                    encrypted_buffer->data + encrypted_buffer->size);
 
-  ckmc_param_list_free(params);
   ckmc_buffer_free(encrypted_buffer);
 
   return encrypted;
 }
 
-std::string SecureStorage::Decrypt(const std::vector<uint8_t> &value) {
+std::optional<std::string> SecureStorage::Decrypt(
+    const std::vector<uint8_t> &value) {
   if (value.size() <= kInitializationVectorSize) {
-    return "";
+    return std::nullopt;
   }
 
   std::vector<uint8_t> iv(value.begin(),
@@ -141,9 +159,15 @@ std::string SecureStorage::Decrypt(const std::vector<uint8_t> &value) {
   iv_buffer.size = iv.size();
 
   ckmc_param_list_h params = nullptr;
-  ckmc_generate_new_params(CKMC_ALGO_AES_GCM, &params);
-
-  ckmc_param_list_set_buffer(params, CKMC_PARAM_ED_IV, &iv_buffer);
+  if (ckmc_generate_new_params(CKMC_ALGO_AES_GCM, &params) != CKMC_ERROR_NONE ||
+      params == nullptr) {
+    return std::nullopt;
+  }
+  if (ckmc_param_list_set_buffer(params, CKMC_PARAM_ED_IV, &iv_buffer) !=
+      CKMC_ERROR_NONE) {
+    ckmc_param_list_free(params);
+    return std::nullopt;
+  }
 
   std::vector<uint8_t> encrypted_value(
       value.begin() + kInitializationVectorSize, value.end());
@@ -152,15 +176,19 @@ std::string SecureStorage::Decrypt(const std::vector<uint8_t> &value) {
   encrypted_buffer.size = encrypted_value.size();
 
   ckmc_raw_buffer_s *decrypted_buffer = nullptr;
-  ckmc_decrypt_data(params, kSecureStorageAesKey, nullptr, encrypted_buffer,
-                    &decrypted_buffer);
+  int result = ckmc_decrypt_data(params, kSecureStorageAesKey, nullptr,
+                                 encrypted_buffer, &decrypted_buffer);
+  ckmc_param_list_free(params);
+  if (result != CKMC_ERROR_NONE || decrypted_buffer == nullptr) {
+    if (decrypted_buffer != nullptr) {
+      ckmc_buffer_free(decrypted_buffer);
+    }
+    return std::nullopt;
+  }
 
   std::string decrypted(decrypted_buffer->data,
                         decrypted_buffer->data + decrypted_buffer->size);
-
-  ckmc_param_list_free(params);
   ckmc_buffer_free(decrypted_buffer);
-
   return decrypted;
 }
 
@@ -184,18 +212,24 @@ std::vector<std::string> SecureStorage::GetAliasList(AliasType type) {
     ckmc_get_data_alias_list(&ckmc_alias_list);
   }
 
+  std::vector<std::string> names;
   char *app_id = nullptr;
-  app_get_id(&app_id);
+  if (app_get_id(&app_id) != 0 || app_id == nullptr) {
+    ckmc_alias_list_all_free(ckmc_alias_list);
+    return names;
+  }
   std::string id = app_id;
   free(app_id);
 
-  std::vector<std::string> names;
   ckmc_alias_list_s *current = ckmc_alias_list;
 
   while (current != nullptr) {
     std::string name = current->alias;
-    // Remove prefix of alias.
-    names.push_back(name.substr(name.find(id) + id.length() + 1));
+    // Remove prefix of alias only when it belongs to this application.
+    size_t prefix = name.find(id);
+    if (prefix != std::string::npos) {
+      names.push_back(name.substr(prefix + id.length() + 1));
+    }
     current = current->next;
   }
 

@@ -72,7 +72,13 @@ jobs:
 
       - name: Install flutter-tizen and inspect the toolchain
         run: |
-          git clone --depth 1 https://github.com/flutter-tizen/flutter-tizen.git "$FLUTTER_TIZEN_HOME"
+          mkdir -p "$FLUTTER_TIZEN_HOME"
+          git -C "$FLUTTER_TIZEN_HOME" init
+          git -C "$FLUTTER_TIZEN_HOME" remote add origin https://github.com/flutter-tizen/flutter-tizen.git
+          # Keep A/B and release builds on the reviewed hard-float/UI-thread
+          # hotfix instead of a moving upstream HEAD.
+          git -C "$FLUTTER_TIZEN_HOME" fetch --depth 1 origin 59570348ff13a4ecf664cc63f160fb561a03fef1
+          git -C "$FLUTTER_TIZEN_HOME" checkout --detach FETCH_HEAD
           export PATH="$FLUTTER_TIZEN_HOME/bin:$PATH"
           flutter-tizen doctor -v
           "$TIZEN_SDK/package-manager/package-manager-cli.bin" show-pkgs | \
