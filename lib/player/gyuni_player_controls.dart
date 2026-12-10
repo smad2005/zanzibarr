@@ -69,6 +69,7 @@ class GyuniPlayerChrome extends StatelessWidget {
     this.castAvailable = false,
     this.casting = false,
     this.onCast,
+    this.onOpenExternalPlayer,
     this.engineBadge,
     this.onLoadExternalAudio,
     this.onLoadExternalSubtitle,
@@ -105,6 +106,8 @@ class GyuniPlayerChrome extends StatelessWidget {
 
   /// Cast düğmesi callback'i: cast yoksa cihaz seçici, varsa durum menüsü.
   final VoidCallback? onCast;
+
+  final VoidCallback? onOpenExternalPlayer;
   final String filename;
   final String status;
   final String? engineBadge;
@@ -249,6 +252,7 @@ class GyuniPlayerChrome extends StatelessWidget {
                           castAvailable: castAvailable,
                           casting: casting,
                           onCast: onCast,
+                          onOpenExternalPlayer: onOpenExternalPlayer,
                           isPictureInPicture: isPictureInPicture,
                           onClose: onClose,
                           onToggleCanvas: onToggleCanvas,
@@ -507,6 +511,7 @@ class _TopToolbar extends StatelessWidget {
     required this.castAvailable,
     required this.casting,
     required this.onCast,
+    required this.onOpenExternalPlayer,
     required this.onClose,
     required this.onToggleCanvas,
     required this.onToggleSubtitleControls,
@@ -526,6 +531,7 @@ class _TopToolbar extends StatelessWidget {
   final bool castAvailable;
   final bool casting;
   final VoidCallback? onCast;
+  final VoidCallback? onOpenExternalPlayer;
   final VoidCallback onClose;
   final VoidCallback onToggleCanvas;
   final VoidCallback onToggleSubtitleControls;
@@ -626,6 +632,12 @@ class _TopToolbar extends StatelessWidget {
                         tooltip: l10n.castTooltip,
                         selected: casting,
                         onPressed: ready ? onCast : null,
+                      ),
+                    if (onOpenExternalPlayer != null)
+                      _CompactIconButton(
+                        icon: Icons.play_circle_outline_rounded,
+                        tooltip: l10n.openExternalPlayer,
+                        onPressed: ready ? onOpenExternalPlayer : null,
                       ),
                     if (pictureInPictureSupported)
                       _CompactIconButton(

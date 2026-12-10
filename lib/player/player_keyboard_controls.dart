@@ -81,13 +81,13 @@ class PlayerKeyboardControls extends StatelessWidget {
   }
 }
 
-/// D-pad gezintisi veya düğme etkinleştirmesi olarak varsayılan davranışa
-/// bırakılacak tuşlar (yalnız TV modunda, odak kontrollerdeyken).
-bool _isTraversalOrActivationKey(LogicalKeyboardKey key) =>
+bool _isTraversalKey(LogicalKeyboardKey key) =>
     key == LogicalKeyboardKey.arrowLeft ||
     key == LogicalKeyboardKey.arrowRight ||
     key == LogicalKeyboardKey.arrowUp ||
-    key == LogicalKeyboardKey.arrowDown ||
+    key == LogicalKeyboardKey.arrowDown;
+
+bool _isActivationKey(LogicalKeyboardKey key) =>
     key == LogicalKeyboardKey.select ||
     key == LogicalKeyboardKey.enter ||
     key == LogicalKeyboardKey.numpadEnter ||
@@ -142,13 +142,24 @@ KeyEventResult handlePlayerKeyEvent(
   final firstDown = event is KeyDownEvent;
   final focusInControls = node.hasFocus && !node.hasPrimaryFocus;
 
-  // TV'de odak bir kontrol düğmesindeyken D-pad düğmeler arasında gezinir
-  // (varsayılan DirectionalFocusIntent) ve OK odaktaki düğmeyi etkinleştirir
-  // (ActivateIntent); tuşlar burada genel kısayola dönüştürülmez.
+  // Shield's D-pad OK is `select`, which is not consistently mapped to the
+  // default ActivateIntent on Android TV. Invoke the focused control directly
+  // instead of falling through to the global play/pause shortcut.
   if (handler.remoteNavigationMode &&
       focusInControls &&
-      _isTraversalOrActivationKey(key)) {
-    // Gezinti sırasında auto-hide sayacı sıfırlanır; kontroller açık kalır.
+      _isActivationKey(key)) {
+    if (firstDown) {
+      final focusedContext = FocusManager.instance.primaryFocus?.context;
+      if (focusedContext != null) {
+        Actions.invoke(focusedContext, const ActivateIntent());
+      }
+    }
+    handler.revealControls();
+    return KeyEventResult.handled;
+  }
+
+  // Arrows retain normal directional traversal while keeping controls visible.
+  if (handler.remoteNavigationMode && focusInControls && _isTraversalKey(key)) {
     handler.revealControls();
     return KeyEventResult.ignored;
   }

@@ -25,6 +25,7 @@ Widget _buildChrome({
   VoidCallback? onLoadExternalSubtitle,
   ValueChanged<Offset>? onShowAdvancedSettings,
   VoidCallback? onOpenTuning,
+  VoidCallback? onOpenExternalPlayer,
   FocusNode? playButtonFocusNode,
   double width = 780,
   double height = 500,
@@ -77,6 +78,7 @@ Widget _buildChrome({
           onAudioSelected: (_) {},
           onShowAdvancedSettings: onShowAdvancedSettings ?? (_) {},
           onOpenTuning: onOpenTuning,
+          onOpenExternalPlayer: onOpenExternalPlayer,
           playButtonFocusNode: playButtonFocusNode,
           onVolumeChanged: onVolumeChanged ?? (_) {},
           onToggleMute: onToggleMute ?? () {},
@@ -370,9 +372,20 @@ void main() {
     }
     expect(focusedTooltip(), 'Gelişmiş ayarlar');
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pump();
     expect(tuningOpens, 1);
+  });
+
+  testWidgets('Android harici oynatıcı düğmesi doğrudan callback tetikler', (
+    tester,
+  ) async {
+    var opens = 0;
+    await tester.pumpWidget(_buildChrome(onOpenExternalPlayer: () => opens++));
+
+    await tester.tap(find.byTooltip('Harici oynatıcıda aç'));
+    await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
+    expect(opens, 1);
   });
 
   testWidgets('sağ tık gelişmiş ayarlar menüsünü açmaz', (tester) async {

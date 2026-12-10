@@ -37,6 +37,18 @@ class AppLocalizationsHi extends AppLocalizations {
   String get advancedSettings => 'उन्नत सेटिंग्स';
 
   @override
+  String get openExternalPlayer => 'Open in external player';
+
+  @override
+  String get externalPlayerOpened =>
+      'Opened in external player. Local playback is paused.';
+
+  @override
+  String externalPlayerOpenFailed(String error) {
+    return 'Could not open external player: $error';
+  }
+
+  @override
   String get play => 'चलाएँ';
 
   @override
