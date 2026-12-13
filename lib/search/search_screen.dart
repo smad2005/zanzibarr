@@ -555,13 +555,13 @@ class _SearchScreenState extends State<SearchScreen> {
             child: Row(
               children: [
                 Expanded(
-                  child: TextField(
+                  child: TvDpadTextField(
                     controller: _queryController,
                     focusNode: _queryFocusNode,
                     // TV kumandasında D-pad gezintisi metin alanından başlar.
                     autofocus: true,
                     textInputAction: TextInputAction.search,
-                    onSubmitted: (_) => _search(),
+                    onFieldSubmitted: (_) => _search(),
                     autocorrect: false,
                     decoration: InputDecoration(
                       hintText: l10n.searchHint,

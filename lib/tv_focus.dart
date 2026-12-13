@@ -1,5 +1,13 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
+
+const _nativeTvOs = String.fromEnvironment('ZANZIBARR_TV_OS');
+
+/// Native TV profiles identify as Linux in Dart, so TargetPlatform alone is
+/// insufficient. The explicit build define also enables remote-first IME and
+/// focus behavior on Tizen/webOS. Optional input keeps the rule unit-testable.
+bool isNativeTvBuild([String? tvOs]) => (tvOs ?? _nativeTvOs).trim().isNotEmpty;
 
 /// TV (D-pad) gezintisi için metin alanı odak düğümü üretir.
 ///
@@ -111,12 +119,184 @@ KeyEventResult _handleDpadArrow(
 /// Gezintiyle odaklanılan alanda seçim henüz yoktur (-1); kenar kabul edilir.
 bool _caretAtStart(TextEditingController controller) {
   final selection = controller.selection;
-  return !selection.isValid ||
-      (selection.isCollapsed && selection.start <= 0);
+  return !selection.isValid || (selection.isCollapsed && selection.start <= 0);
 }
 
 bool _caretAtEnd(TextEditingController controller) {
   final selection = controller.selection;
   return !selection.isValid ||
       (selection.isCollapsed && selection.end >= controller.text.length);
+}
+
+/// Keeps horizontal slider editing while allowing vertical D-pad exit.
+///
+/// Flutter's traditional Slider shortcuts consume all four arrows, trapping
+/// remote users on the player volume/timeline controls. Android TV does not
+/// reliably publish [NavigationMode.directional], so apply it locally on
+/// Android; desktop and other platforms retain their existing behavior.
+class TvDpadSliderScope extends StatelessWidget {
+  const TvDpadSliderScope({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isNativeTvBuild() && defaultTargetPlatform != TargetPlatform.android) {
+      return child;
+    }
+    final data = MediaQuery.of(context);
+    if (data.navigationMode == NavigationMode.directional) return child;
+    return MediaQuery(
+      data: data.copyWith(navigationMode: NavigationMode.directional),
+      child: child,
+    );
+  }
+}
+
+/// Directional (TV) modunda metin alanını yalnız OK ile düzenlemeye açar.
+///
+/// Flutter, Android TV'de `Semantics.onFocus` sırasında ekran klavyesini
+/// kendiliğinden açabilir. Alan salt-okunur başlar; D-pad OK veya dokunma
+/// düzenlemeyi ve klavyeyi açar. Odaktan ayrılınca alan yeniden salt-okunur
+/// olur, böylece sonraki D-pad gezintisinde klavye kendiliğinden açılmaz.
+/// Telefon/masaüstü davranışı değiştirilmez.
+class TvDpadTextField extends StatefulWidget {
+  const TvDpadTextField({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+    this.decoration,
+    this.textInputAction,
+    this.keyboardType,
+    this.autocorrect = true,
+    this.validator,
+    this.obscureText = false,
+    this.enableSuggestions = true,
+    this.autofillHints,
+    this.onFieldSubmitted,
+    this.enabled = true,
+    this.autofocus = false,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final InputDecoration? decoration;
+  final TextInputAction? textInputAction;
+  final TextInputType? keyboardType;
+  final bool autocorrect;
+  final FormFieldValidator<String>? validator;
+  final bool obscureText;
+  final bool enableSuggestions;
+  final Iterable<String>? autofillHints;
+  final ValueChanged<String>? onFieldSubmitted;
+  final bool enabled;
+  final bool autofocus;
+
+  @override
+  State<TvDpadTextField> createState() => _TvDpadTextFieldState();
+}
+
+class _TvDpadTextFieldState extends State<TvDpadTextField> {
+  bool _editing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.focusNode.addListener(_onFocusChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant TvDpadTextField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      oldWidget.focusNode.removeListener(_onFocusChanged);
+      widget.focusNode.addListener(_onFocusChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.focusNode.removeListener(_onFocusChanged);
+    super.dispose();
+  }
+
+  bool get _directionalNavigation {
+    if (MediaQuery.navigationModeOf(context) == NavigationMode.directional) {
+      return true;
+    }
+    // Tizen/webOS report a desktop TargetPlatform. Native TV profiles always
+    // start read-only; only explicit OK/tap may open the IME.
+    if (isNativeTvBuild()) return true;
+    // Android TV does not consistently publish NavigationMode.directional.
+    // A D-pad key switches Flutter to traditional highlights before dispatch;
+    // screens and lazily-built fields then start in read-only navigation mode.
+    return defaultTargetPlatform == TargetPlatform.android &&
+        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+  }
+
+  void _onFocusChanged() {
+    if (!mounted) return;
+    setState(() {
+      if (!widget.focusNode.hasFocus) _editing = false;
+    });
+  }
+
+  void _stopEditing() {
+    if (_editing) setState(() => _editing = false);
+  }
+
+  void _startEditing() {
+    if (!widget.enabled || !_directionalNavigation) return;
+    if (_editing) {
+      widget.focusNode.context
+          ?.findAncestorStateOfType<EditableTextState>()
+          ?.requestKeyboard();
+      return;
+    }
+    setState(() => _editing = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.focusNode.requestFocus();
+      widget.focusNode.context
+          ?.findAncestorStateOfType<EditableTextState>()
+          ?.requestKeyboard();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final directional = _directionalNavigation;
+    final field = TextFormField(
+      controller: widget.controller,
+      focusNode: widget.focusNode,
+      decoration: widget.decoration,
+      textInputAction: widget.textInputAction,
+      keyboardType: widget.keyboardType,
+      autocorrect: widget.autocorrect,
+      validator: widget.validator,
+      obscureText: widget.obscureText,
+      enableSuggestions: widget.enableSuggestions,
+      autofillHints: widget.autofillHints,
+      enabled: widget.enabled,
+      autofocus: widget.autofocus,
+      readOnly: directional && !_editing,
+      onTap: directional ? _startEditing : null,
+      onFieldSubmitted: (value) {
+        widget.onFieldSubmitted?.call(value);
+        if (directional) _stopEditing();
+      },
+    );
+    if (!directional) return field;
+    return Actions(
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            _startEditing();
+            return null;
+          },
+        ),
+      },
+      child: field,
+    );
+  }
 }
