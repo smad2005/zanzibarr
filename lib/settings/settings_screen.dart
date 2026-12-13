@@ -623,7 +623,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             children: [
               _SettingsCard(
                 children: [
-                  TextFormField(
+                  TvDpadTextField(
                     controller: _osUrlController,
                     focusNode: _osUrlFocusNode,
                     decoration: InputDecoration(
@@ -643,7 +643,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Expanded(
-                        child: TextFormField(
+                        child: TvDpadTextField(
                           controller: _osApiKeyController,
                           focusNode: _osApiKeyFocusNode,
                           obscureText: _obscureOsApiKey,
@@ -675,7 +675,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ],
                   ),
                   const SizedBox(height: 12),
-                  TextFormField(
+                  TvDpadTextField(
                     controller: _osUsernameController,
                     focusNode: _osUsernameFocusNode,
                     enableSuggestions: false,
@@ -694,7 +694,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Expanded(
-                        child: TextFormField(
+                        child: TvDpadTextField(
                           controller: _osPasswordController,
                           focusNode: _osPasswordFocusNode,
                           obscureText: _obscureOsPassword,
@@ -862,7 +862,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     return null;
   }
 
-  Widget _portField() => TextFormField(
+  Widget _portField() => TvDpadTextField(
     controller: _portController,
     focusNode: _portFocusNode,
     decoration: InputDecoration(
@@ -879,7 +879,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     ),
   );
 
-  Widget _connectionField() => TextFormField(
+  Widget _connectionField() => TvDpadTextField(
     controller: _maxConnectionsController,
     focusNode: _maxConnectionsFocusNode,
     decoration: InputDecoration(
@@ -1143,7 +1143,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 ),
                           ),
                           const SizedBox(height: 12),
-                          TextFormField(
+                          TvDpadTextField(
                             controller: _providerLabelController,
                             focusNode: _providerLabelFocusNode,
                             decoration: InputDecoration(
@@ -1161,7 +1161,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       const SizedBox(height: 14),
                       _SettingsCard(
                         children: [
-                          TextFormField(
+                          TvDpadTextField(
                             controller: _hostController,
                             focusNode: _hostFocusNode,
                             decoration: InputDecoration(
@@ -1201,7 +1201,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       const SizedBox(height: 14),
                       _SettingsCard(
                         children: [
-                          TextFormField(
+                          TvDpadTextField(
                             controller: _usernameController,
                             focusNode: _usernameFocusNode,
                             decoration: InputDecoration(
@@ -1227,7 +1227,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
                               Expanded(
-                                child: TextFormField(
+                                child: TvDpadTextField(
                                   controller: _passwordController,
                                   focusNode: _passwordFocusNode,
                                   obscureText: _obscurePassword,
@@ -1367,7 +1367,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   ],
                                 ),
                                 const SizedBox(height: 12),
-                                TextFormField(
+                                TvDpadTextField(
                                   controller: _indexerLabelController,
                                   focusNode: _indexerLabelFocusNode,
                                   decoration: InputDecoration(
@@ -1403,7 +1403,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             const SizedBox(height: 14),
                             _SettingsCard(
                               children: [
-                                TextFormField(
+                                TvDpadTextField(
                                   controller: _indexerUrlController,
                                   focusNode: _indexerUrlFocusNode,
                                   decoration: InputDecoration(
@@ -1427,7 +1427,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   crossAxisAlignment: CrossAxisAlignment.center,
                                   children: [
                                     Expanded(
-                                      child: TextFormField(
+                                      child: TvDpadTextField(
                                         controller: _indexerApiKeyController,
                                         focusNode: _indexerApiKeyFocusNode,
                                         obscureText: _obscureApiKey,
