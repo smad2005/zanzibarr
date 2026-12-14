@@ -552,6 +552,16 @@ class AppLocalizationsRu extends AppLocalizations {
   String get showChapters => 'Показывать главы';
 
   @override
+  String get gpuAdapterLabel => 'Своя видеокарта';
+
+  @override
+  String get gpuAdapterDeviceLabel => 'Видеокарта';
+
+  @override
+  String get gpuAdapterPreferenceFailed =>
+      'Не удалось сохранить предпочтение графики Windows для этого приложения.';
+
+  @override
   String get periodicInfoLabel => 'Периодическая информация';
 
   @override

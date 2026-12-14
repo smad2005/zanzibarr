@@ -617,6 +617,24 @@ void main() {
     expect(backend.calls, ['set:hwdec=no', 'set:hwdec=auto-safe']);
   });
 
+  test('gpu adapter sets only the d3d11 adapter property', () async {
+    final backend = _FakeBackend();
+    final controller = AdvancedPlaybackController(backend);
+
+    await controller.setGpuAdapter(null);
+    expect(controller.gpuAdapter, isNull);
+    expect(backend.calls, isEmpty);
+
+    await controller.setGpuAdapter('NVIDIA GeForce RTX 4060');
+    expect(controller.gpuAdapter, 'NVIDIA GeForce RTX 4060');
+    expect(backend.calls, ['set:d3d11-adapter=NVIDIA GeForce RTX 4060']);
+
+    backend.calls.clear();
+    await controller.setGpuAdapter(null);
+    expect(controller.gpuAdapter, isNull);
+    expect(backend.calls, ['set:d3d11-adapter=']);
+  });
+
   test('Android\'de donanım kod çözme auto değeriyle açılır', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);

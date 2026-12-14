@@ -542,6 +542,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get showChapters => 'Show chapters';
 
   @override
+  String get gpuAdapterLabel => 'Custom graphics adapter';
+
+  @override
+  String get gpuAdapterDeviceLabel => 'Graphics adapter';
+
+  @override
+  String get gpuAdapterPreferenceFailed =>
+      'Couldn\'t save the Windows graphics preference for this app.';
+
+  @override
   String get periodicInfoLabel => '定期情報';
 
   @override

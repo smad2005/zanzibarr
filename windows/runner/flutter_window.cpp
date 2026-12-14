@@ -1,9 +1,91 @@
 #include "flutter_window.h"
 
 #include <algorithm>
+#include <dxgi.h>
 #include <flutter/standard_method_codec.h>
 #include <flutter_windows.h>
 #include <optional>
+#include <string>
+#include <vector>
+
+namespace {
+
+std::string WideToUtf8(const wchar_t* wide) {
+  int length = WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr,
+                                   nullptr);
+  if (length <= 1) {
+    return "";
+  }
+  std::string result(static_cast<size_t>(length - 1), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, wide, -1, result.data(), length, nullptr,
+                      nullptr);
+  return result;
+}
+
+flutter::EncodableValue ListGpuAdapters() {
+  flutter::EncodableList adapters;
+  IDXGIFactory1* factory = nullptr;
+  if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) || !factory) {
+    return flutter::EncodableValue(adapters);
+  }
+  for (UINT index = 0;; ++index) {
+    IDXGIAdapter1* adapter = nullptr;
+    if (factory->EnumAdapters1(index, &adapter) == DXGI_ERROR_NOT_FOUND) {
+      break;
+    }
+    if (!adapter) {
+      continue;
+    }
+    DXGI_ADAPTER_DESC1 description{};
+    if (SUCCEEDED(adapter->GetDesc1(&description)) &&
+        !(description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) &&
+        description.Description[0] != L'\0') {
+      flutter::EncodableMap info;
+      info[flutter::EncodableValue("name")] =
+          flutter::EncodableValue(WideToUtf8(description.Description));
+      info[flutter::EncodableValue("dedicatedMemory")] =
+          flutter::EncodableValue(static_cast<int64_t>(
+              description.DedicatedVideoMemory));
+      adapters.emplace_back(info);
+    }
+    adapter->Release();
+  }
+  factory->Release();
+  return flutter::EncodableValue(adapters);
+}
+
+bool SetPreferredGpu(bool clear, int64_t preference) {
+  HKEY key = nullptr;
+  if (RegCreateKeyExW(HKEY_CURRENT_USER,
+                      L"Software\\Microsoft\\DirectX\\UserGpuPreferences", 0,
+                      nullptr, REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, nullptr,
+                      &key, nullptr) != ERROR_SUCCESS) {
+    return false;
+  }
+  wchar_t exe_path[MAX_PATH];
+  if (GetModuleFileNameW(nullptr, exe_path, MAX_PATH) == 0) {
+    RegCloseKey(key);
+    return false;
+  }
+  LONG result;
+  if (clear) {
+    result = RegDeleteValueW(key, exe_path);
+    if (result == ERROR_FILE_NOT_FOUND) {
+      result = ERROR_SUCCESS;
+    }
+  } else {
+    std::wstring data =
+        L"GpuPreference=" + std::to_wstring(preference) + L";";
+    result = RegSetValueExW(
+        key, exe_path, 0, REG_SZ,
+        reinterpret_cast<const BYTE*>(data.c_str()),
+        static_cast<DWORD>((data.size() + 1) * sizeof(wchar_t)));
+  }
+  RegCloseKey(key);
+  return result == ERROR_SUCCESS;
+}
+
+}  // namespace
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -39,6 +121,34 @@ bool FlutterWindow::OnCreate() {
              std::unique_ptr<
                  flutter::MethodResult<flutter::EncodableValue>> result) {
         bool changed = false;
+        if (call.method_name() == "listGpuAdapters") {
+          result->Success(ListGpuAdapters());
+          return;
+        }
+        if (call.method_name() == "setPreferredGpu") {
+          bool clear = true;
+          int64_t preference = 0;
+          const auto* arguments =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          if (arguments) {
+            auto found = arguments->find(
+                flutter::EncodableValue("preference"));
+            if (found != arguments->end()) {
+              if (const auto* value =
+                      std::get_if<int64_t>(&found->second)) {
+                clear = false;
+                preference = *value;
+              } else if (const auto* value32 =
+                             std::get_if<int32_t>(&found->second)) {
+                clear = false;
+                preference = *value32;
+              }
+            }
+          }
+          result->Success(flutter::EncodableValue(
+              SetPreferredGpu(clear, preference)));
+          return;
+        }
         if (call.method_name() == "enterPictureInPicture") {
           changed = EnterPictureInPicture();
         } else if (call.method_name() == "exitPictureInPicture") {

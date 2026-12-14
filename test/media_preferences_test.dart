@@ -215,6 +215,31 @@ void main() {
     );
   });
 
+  test('gpu adapter is global and clearable', () async {
+    final storage = _MemoryPreferenceStorage();
+    final store = MediaPreferencesStore(storage: storage);
+    expect(await store.loadGpuAdapter(), isNull);
+
+    await store.saveGpuAdapter(' NVIDIA GeForce RTX 4060 ');
+    expect(await store.loadGpuAdapter(), 'NVIDIA GeForce RTX 4060');
+    expect(
+      MediaPreferencesStore(storage: storage).loadGpuAdapter(),
+      completion('NVIDIA GeForce RTX 4060'),
+    );
+
+    await store.saveGpuAdapter(null);
+    expect(await store.loadGpuAdapter(), isNull);
+    expect(storage.values.containsKey(MediaPreferencesStore.gpuAdapterKey),
+        isFalse);
+  });
+
+  test('gpu adapter ignores garbage', () async {
+    final storage = _MemoryPreferenceStorage();
+    final store = MediaPreferencesStore(storage: storage);
+    storage.values[MediaPreferencesStore.gpuAdapterKey] = '   ';
+    expect(await store.loadGpuAdapter(), isNull);
+  });
+
   test('show chapters ignores garbage', () async {
     final storage = _MemoryPreferenceStorage();
     final store = MediaPreferencesStore(storage: storage);

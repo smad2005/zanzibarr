@@ -1076,6 +1076,24 @@ abstract class AppLocalizations {
   /// **'Show chapters'**
   String get showChapters;
 
+  /// No description provided for @gpuAdapterLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom graphics adapter'**
+  String get gpuAdapterLabel;
+
+  /// No description provided for @gpuAdapterDeviceLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Graphics adapter'**
+  String get gpuAdapterDeviceLabel;
+
+  /// No description provided for @gpuAdapterPreferenceFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save the Windows graphics preference for this app.'**
+  String get gpuAdapterPreferenceFailed;
+
   /// No description provided for @periodicInfoLabel.
   ///
   /// In en, this message translates to:
