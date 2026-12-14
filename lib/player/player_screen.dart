@@ -25,6 +25,7 @@ import '../src/rust/api/subtitles.dart'
 import 'advanced_playback_controller.dart';
 import 'chapter.dart';
 import 'entry_picker.dart';
+import 'gpu_adapter_service.dart';
 import 'gyuni_player_controls.dart';
 import 'media_preferences.dart';
 import 'picture_in_picture_window.dart';
@@ -76,6 +77,7 @@ class PlayerScreen extends StatefulWidget {
     required this.nzbPath,
     this.store,
     this.preferenceStore,
+    this.gpuAdapterService,
     this.pictureInPictureWindow,
     this.historyStore,
     this.castService,
@@ -99,6 +101,8 @@ class PlayerScreen extends StatefulWidget {
 
   /// Dosyaya özgü, sır içermeyen görüntü ve kontrol tercihleri.
   final MediaPreferencesStore? preferenceStore;
+
+  final WindowsGpuAdapterService? gpuAdapterService;
 
   /// Yerel pencere davranışını testlerde ayırmak için.
   final PictureInPictureWindow? pictureInPictureWindow;
@@ -148,6 +152,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   late final PictureInPictureWindow _pictureInPictureWindow;
   late final PlaybackStartupGuard _startupGuard;
   late final MediaPreferencesStore _preferenceStore;
+  late final WindowsGpuAdapterService _gpuAdapterService;
+  String? _gpuAdapter;
+  List<GpuAdapterInfo> _gpuAdapters = const [];
   late final PlaybackHistoryStore _historyStore;
   late final CastController _castService;
   late final OpenSubtitlesSettingsStore _osStore =
@@ -382,6 +389,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       _onPictureInPictureChanged,
     );
     _preferenceStore = widget.preferenceStore ?? MediaPreferencesStore();
+    _gpuAdapterService =
+        widget.gpuAdapterService ?? WindowsGpuAdapterService();
     _historyStore = widget.historyStore ?? PlaybackHistoryStore();
     _castService = widget.castService ?? AppCastService();
     _startupGuard = PlaybackStartupGuard(widget.startupTimeout);
@@ -1412,6 +1421,17 @@ class _PlayerScreenState extends State<PlayerScreen>
     final preferences = await _preferenceStore.load(widget.nzbPath);
     final globalSeekStep = await _preferenceStore.loadSeekStepSeconds();
     final globalShowChapters = await _preferenceStore.loadShowChapters();
+    _gpuAdapter = await _preferenceStore.loadGpuAdapter();
+    if (Platform.isWindows) {
+      _gpuAdapters = await _gpuAdapterService.listAdapters();
+      final info = _gpuAdapterInfoFor(_gpuAdapter);
+      if (info != null) {
+        await _gpuAdapterService.setPreferredGpu(info.preference);
+      } else if (_gpuAdapter != null && _gpuAdapters.isNotEmpty) {
+        _gpuAdapter = null;
+        await _preferenceStore.saveGpuAdapter(null);
+      }
+    }
     _preferences = globalShowChapters == null
         ? preferences
         : preferences.copyWith(showChapters: globalShowChapters);
@@ -1452,6 +1472,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _applyPreferencesToPlayer() async {
+    if (Platform.isWindows && _gpuAdapterInfoFor(_gpuAdapter) != null) {
+      await _tryNativePreference(() => _playback.setGpuAdapter(_gpuAdapter));
+    }
     await _tryNativePreference(
       () => _playback.setVideoPreset(
         _videoPresetFromName(_preferences.videoPreset),
@@ -2457,6 +2480,40 @@ class _PlayerScreenState extends State<PlayerScreen>
     await _persistPreferences();
   }
 
+  GpuAdapterInfo? _gpuAdapterInfoFor(String? name) {
+    if (name == null) return null;
+    for (final info in _gpuAdapters) {
+      if (info.name == name) return info;
+    }
+    return null;
+  }
+
+  Future<bool> _applyGpuPreference() {
+    final info = _gpuAdapterInfoFor(_gpuAdapter);
+    return _gpuAdapterService.setPreferredGpu(info?.preference);
+  }
+
+  void _reportGpuPreferenceFailure() {
+    if (!mounted) return;
+    final text = AppLocalizations.of(context).gpuAdapterPreferenceFailed;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _setGpuAdapterEnabled(bool enabled) async {
+    final fallback = _gpuAdapters.isEmpty ? null : _gpuAdapters.first.name;
+    setState(() => _gpuAdapter = enabled ? (_gpuAdapter ?? fallback) : null);
+    await _preferenceStore.saveGpuAdapter(_gpuAdapter);
+    await _tryNativePreference(() => _playback.setGpuAdapter(_gpuAdapter));
+    if (!await _applyGpuPreference()) _reportGpuPreferenceFailure();
+  }
+
+  Future<void> _setGpuAdapter(String adapter) async {
+    setState(() => _gpuAdapter = adapter);
+    await _preferenceStore.saveGpuAdapter(adapter);
+    await _tryNativePreference(() => _playback.setGpuAdapter(adapter));
+    if (!await _applyGpuPreference()) _reportGpuPreferenceFailure();
+  }
+
   void _onScrubStart(Duration target) {
     if (!_playbackReady) return;
     _scrubGeneration++;
@@ -3419,6 +3476,60 @@ class _PlayerScreenState extends State<PlayerScreen>
                           ),
                         ),
                       ),
+                      if (Platform.isWindows) ...[
+                        _TuningRow(
+                          label: l10n.gpuAdapterLabel,
+                          child: Switch(
+                            value: _gpuAdapter != null,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            onChanged: (value) => unawaited(
+                              refresh(_setGpuAdapterEnabled(value)),
+                            ),
+                          ),
+                        ),
+                        _TuningRow(
+                          label: l10n.gpuAdapterDeviceLabel,
+                          child: _gpuAdapters.isEmpty
+                              ? const Text(
+                                  '—',
+                                  style: TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 12,
+                                  ),
+                                )
+                              : DropdownButton<String>(
+                                  value: _gpuAdapterInfoFor(_gpuAdapter) != null
+                                      ? _gpuAdapter
+                                      : _gpuAdapters.first.name,
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                  ),
+                                  dropdownColor: const Color(0xFF2A2A2E),
+                                  underline: const SizedBox.shrink(),
+                                  items: [
+                                    for (final adapter in _gpuAdapters)
+                                      DropdownMenuItem(
+                                        value: adapter.name,
+                                        child: Text(
+                                          adapter.name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged: _gpuAdapter == null
+                                      ? null
+                                      : (value) {
+                                          if (value != null) {
+                                            unawaited(
+                                              refresh(_setGpuAdapter(value)),
+                                            );
+                                          }
+                                        },
+                                ),
+                        ),
+                      ],
                       _TuningRow(
                         label: l10n.showChapters,
                         child: Switch(

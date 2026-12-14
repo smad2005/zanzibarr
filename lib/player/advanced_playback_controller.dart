@@ -330,6 +330,7 @@ class AdvancedPlaybackController {
   AudioPreset audioPreset = AudioPreset.balanced;
   HdrMode hdrMode = HdrMode.sdr;
   bool hardwareDecoding = true;
+  String? gpuAdapter;
 
   /// Dolby Vision Profile 5 renk düzeltmesi (libplacebo reshape filtresi)
   /// etkin mi. Yalnız [setDolbyVisionReshaping] ile değişir.
@@ -730,6 +731,20 @@ class AdvancedPlaybackController {
   /// DV reshape filtresi etkinken kip değişimi kare biçimini değiştirir
   /// (donanım↔yazılım); filtre doğru `hwdownload` varyantıyla yeniden
   /// uygulanır, yoksa lavfi grafı yeni biçimde yapılandırılamaz.
+  Future<void> setGpuAdapter(String? adapter) async {
+    final value = adapter?.trim();
+    final normalized = (value == null || value.isEmpty) ? null : value;
+    final previous = gpuAdapter;
+    gpuAdapter = normalized;
+    if (normalized == null) {
+      if (previous != null) {
+        await _backend.setProperty('d3d11-adapter', '');
+      }
+      return;
+    }
+    await _backend.setProperty('d3d11-adapter', normalized);
+  }
+
   Future<void> setHardwareDecoding(bool enabled) async {
     await _backend.setProperty('hwdec', enabled ? hwdecEnabledValue : 'no');
     hardwareDecoding = enabled;

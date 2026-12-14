@@ -730,6 +730,22 @@ class MediaPreferencesStore {
 
   Future<void> saveShowChapters(bool value) =>
       _storage.write(showChaptersKey, '$value');
+
+  static const gpuAdapterKey = 'zanzibarr.player.gpu_adapter';
+
+  Future<String?> loadGpuAdapter() async {
+    final raw = (await _storage.read(gpuAdapterKey))?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    return raw;
+  }
+
+  Future<void> saveGpuAdapter(String? adapter) {
+    final value = adapter?.trim();
+    if (value == null || value.isEmpty) {
+      return _storage.delete(gpuAdapterKey);
+    }
+    return _storage.write(gpuAdapterKey, value);
+  }
 }
 
 double _finiteOr(double value, double fallback) =>

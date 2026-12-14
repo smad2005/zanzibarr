@@ -549,6 +549,16 @@ class AppLocalizationsTr extends AppLocalizations {
   String get showChapters => 'Bölümleri göster';
 
   @override
+  String get gpuAdapterLabel => 'Özel grafik bağdaştırıcısı';
+
+  @override
+  String get gpuAdapterDeviceLabel => 'Grafik bağdaştırıcısı';
+
+  @override
+  String get gpuAdapterPreferenceFailed =>
+      'Bu uygulama için Windows grafik tercihi kaydedilemedi.';
+
+  @override
   String get periodicInfoLabel => 'Periyodik bilgi';
 
   @override
