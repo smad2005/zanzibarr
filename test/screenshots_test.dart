@@ -493,8 +493,12 @@ class _TuningDialogReplica extends StatelessWidget {
               _TuningRow(
                 label: l10n.gpuScalingLabel,
                 child: segments(
-                  [l10n.presetLowPower, l10n.presetBalanced, l10n.presetQuality],
-                  l10n.presetQuality,
+                  [
+                    l10n.gpuScalingBilinear,
+                    l10n.gpuScalingSpline36,
+                    l10n.gpuScalingLanczos,
+                  ],
+                  l10n.gpuScalingLanczos,
                 ),
               ),
               _TuningRow(

@@ -525,6 +525,15 @@ class AppLocalizationsTr extends AppLocalizations {
   String get gpuScalingLabel => 'GPU ölçekleme';
 
   @override
+  String get gpuScalingBilinear => 'bilinear';
+
+  @override
+  String get gpuScalingSpline36 => 'spline36';
+
+  @override
+  String get gpuScalingLanczos => 'lanczos';
+
+  @override
   String get presetLowPower => 'Düşük güç';
 
   @override

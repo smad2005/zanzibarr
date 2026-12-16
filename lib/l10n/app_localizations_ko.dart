@@ -518,6 +518,15 @@ class AppLocalizationsKo extends AppLocalizations {
   String get gpuScalingLabel => 'GPU 스케일링';
 
   @override
+  String get gpuScalingBilinear => 'bilinear';
+
+  @override
+  String get gpuScalingSpline36 => 'spline36';
+
+  @override
+  String get gpuScalingLanczos => 'lanczos';
+
+  @override
   String get presetLowPower => '저전력';
 
   @override

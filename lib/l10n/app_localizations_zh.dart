@@ -516,6 +516,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get gpuScalingLabel => 'GPU 缩放';
 
   @override
+  String get gpuScalingBilinear => 'bilinear';
+
+  @override
+  String get gpuScalingSpline36 => 'spline36';
+
+  @override
+  String get gpuScalingLanczos => 'lanczos';
+
+  @override
   String get presetLowPower => '低功耗';
 
   @override
