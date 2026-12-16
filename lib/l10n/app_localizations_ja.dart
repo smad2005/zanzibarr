@@ -518,6 +518,15 @@ class AppLocalizationsJa extends AppLocalizations {
   String get gpuScalingLabel => 'GPUスケーリング';
 
   @override
+  String get gpuScalingBilinear => 'bilinear';
+
+  @override
+  String get gpuScalingSpline36 => 'spline36';
+
+  @override
+  String get gpuScalingLanczos => 'lanczos';
+
+  @override
   String get presetLowPower => '低消費電力';
 
   @override

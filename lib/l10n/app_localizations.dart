@@ -1028,6 +1028,24 @@ abstract class AppLocalizations {
   /// **'GPU scaling'**
   String get gpuScalingLabel;
 
+  /// No description provided for @gpuScalingBilinear.
+  ///
+  /// In en, this message translates to:
+  /// **'bilinear'**
+  String get gpuScalingBilinear;
+
+  /// No description provided for @gpuScalingSpline36.
+  ///
+  /// In en, this message translates to:
+  /// **'spline36'**
+  String get gpuScalingSpline36;
+
+  /// No description provided for @gpuScalingLanczos.
+  ///
+  /// In en, this message translates to:
+  /// **'lanczos'**
+  String get gpuScalingLanczos;
+
   /// No description provided for @presetLowPower.
   ///
   /// In en, this message translates to:

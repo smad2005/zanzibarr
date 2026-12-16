@@ -3385,15 +3385,15 @@ class _PlayerScreenState extends State<PlayerScreen>
                           segments: [
                             ButtonSegment(
                               value: UpscalingPreset.lowPower,
-                              label: Text(l10n.presetLowPower),
+                              label: Text(l10n.gpuScalingBilinear),
                             ),
                             ButtonSegment(
                               value: UpscalingPreset.balanced,
-                              label: Text(l10n.presetBalanced),
+                              label: Text(l10n.gpuScalingSpline36),
                             ),
                             ButtonSegment(
                               value: UpscalingPreset.quality,
-                              label: Text(l10n.presetQuality),
+                              label: Text(l10n.gpuScalingLanczos),
                             ),
                           ],
                           selected: {_playback.upscalingPreset},

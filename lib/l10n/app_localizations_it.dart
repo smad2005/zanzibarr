@@ -528,6 +528,15 @@ class AppLocalizationsIt extends AppLocalizations {
   String get gpuScalingLabel => 'Ridimensionamento GPU';
 
   @override
+  String get gpuScalingBilinear => 'bilinear';
+
+  @override
+  String get gpuScalingSpline36 => 'spline36';
+
+  @override
+  String get gpuScalingLanczos => 'lanczos';
+
+  @override
   String get presetLowPower => 'Risparmio energetico';
 
   @override
