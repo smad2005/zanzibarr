@@ -54,9 +54,8 @@ use super::server::{content_type_for, RangeSource};
 const RAR5_SIGNATURE: &[u8; 8] = b"Rar!\x1A\x07\x01\x00";
 const RAR4_SIGNATURE: &[u8; 7] = b"Rar!\x1A\x07\x00";
 
-// RAR4 blok düzeni sabitleri.
-const RAR4_HEAD_TYPE_MAIN: u8 = 0x72;
-const RAR4_HEAD_TYPE_FILE: u8 = 0x73;
+const RAR4_HEAD_TYPE_MAIN: u8 = 0x73;
+const RAR4_HEAD_TYPE_FILE: u8 = 0x74;
 const RAR4_HEAD_TYPE_ENDARC: u8 = 0x7B;
 const RAR4_FLAG_LONG_BLOCK: u16 = 0x8000;
 const RAR4_MAIN_FLAG_PASSWORD: u16 = 0x0080;
@@ -2019,6 +2018,41 @@ mod tests {
         assert_eq!(map.filename, "movie.mkv");
         assert_eq!(map.fragments.len(), 1);
         assert!(map.crypt.is_none());
+    }
+
+    #[test]
+    fn rar4_gercek_duzen_sabit_tiplerle_cozulur() {
+        let data: Vec<u8> = (0..=251u8).cycle().take(5000).collect();
+        let mut body = Vec::new();
+        body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        body.extend_from_slice(&5000u32.to_le_bytes());
+        body.push(3);
+        body.extend_from_slice(&crc32fast::hash(&data).to_le_bytes());
+        body.extend_from_slice(&[0u8; 4]);
+        body.push(20);
+        body.push(RAR4_METHOD_STORE);
+        body.extend_from_slice(&(9u16).to_le_bytes());
+        body.extend_from_slice(&[0u8; 4]);
+        body.extend_from_slice(b"movie.mkv");
+        let bytes = rar4_volume(&[
+            rar4_block(0x73, 0, &[0u8; 6], &[]),
+            rar4_block(0x74, 0, &body, &data),
+            rar4_block(0x7B, 0, &[0u8; 6], &[]),
+        ]);
+        let len = bytes.len() as u64;
+        let map = build_fragment_map(&mut Cursor::new(bytes), &[(0, len)], None).unwrap();
+        assert_eq!(map.total_len, 5000);
+        assert_eq!(map.filename, "movie.mkv");
+    }
+
+    #[test]
+    fn rar4_sifreli_ana_baslik_dosya_basligi_sanilmaz() {
+        let bytes = rar4_volume(&[rar4_block(0x73, 0x0191, &[0u8; 6], &[])]);
+        let len = bytes.len() as u64;
+        assert!(matches!(
+            build_fragment_map(&mut Cursor::new(bytes), &[(0, len)], None),
+            Err(RarError::UnsupportedRar4Encryption)
+        ));
     }
 
     #[test]

@@ -98,6 +98,7 @@ String describeStreamStartupError(Object raw, AppLocalizations l10n) {
     'rar arşivi şifreli',
     'rar archive is password-protected',
     'password-protected rar',
+    'rar4 password protection',
   ])) {
     explanation = l10n.errRarEncrypted;
   } else if (_containsAny(lower, const <String>[
