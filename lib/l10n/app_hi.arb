@@ -131,6 +131,8 @@
   "gpuScalingBilinear": "bilinear",
   "gpuScalingSpline36": "spline36",
   "gpuScalingLanczos": "lanczos",
+  "gpuScalingAnime": "anime",
+  "gpuScalingAnime4k": "anime4k",
   "presetLowPower": "कम पावर",
   "presetBalanced": "संतुलित",
   "presetQuality": "क्वालिटी",

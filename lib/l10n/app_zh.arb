@@ -131,6 +131,8 @@
   "gpuScalingBilinear": "bilinear",
   "gpuScalingSpline36": "spline36",
   "gpuScalingLanczos": "lanczos",
+  "gpuScalingAnime": "anime",
+  "gpuScalingAnime4k": "anime4k",
   "presetLowPower": "低功耗",
   "presetBalanced": "均衡",
   "presetQuality": "高质量",
