@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 
+import 'anime4k_shaders.dart';
 import 'subtitle_fonts.dart';
 
 abstract interface class PlaybackBackend {
@@ -59,7 +60,7 @@ class MediaKitPlaybackBackend implements PlaybackBackend {
 
 enum VideoPreset { natural, cinema, vivid }
 
-enum UpscalingPreset { balanced, quality, lowPower }
+enum UpscalingPreset { balanced, quality, lowPower, anime, anime4k }
 
 enum AudioPreset { balanced, dialogue, night }
 
@@ -125,10 +126,14 @@ class AdvancedPlaybackController {
   AdvancedPlaybackController(
     this._backend, {
     SubtitleFontResolver? subtitleFontResolver,
+    Anime4kShaderResolver? anime4kShaderResolver,
   }) : _subtitleFontResolver =
-           subtitleFontResolver ?? AssetSubtitleFontResolver();
+           subtitleFontResolver ?? AssetSubtitleFontResolver(),
+       _anime4kShaderResolver =
+           anime4kShaderResolver ?? AssetAnime4kShaderResolver();
 
   final SubtitleFontResolver _subtitleFontResolver;
+  final Anime4kShaderResolver _anime4kShaderResolver;
 
   static const double minimumRate = 0.5;
   static const double maximumRate = 16.0;
@@ -278,6 +283,20 @@ class AdvancedPlaybackController {
     },
   };
 
+  static const _animeUpscalingProperties = <String, String>{
+    'scale': 'spline36',
+    'cscale': 'spline36',
+    'dscale': 'mitchell',
+    'scale-antiring': '0.3',
+    'deband': 'yes',
+    'deband-iterations': '2',
+    'deband-threshold': '48',
+    'deband-range': '16',
+    'deband-grain': '32',
+    'dither-depth': 'auto',
+    'temporal-dither': 'yes',
+  };
+
   // Bu scaler adları mpv 0.36'nın GPU video çıkışıyla uyumludur. Profil,
   // yalnız sabit enum değerlerinden seçilir; kullanıcı metni mpv'ye aktarılmaz.
   static const _upscalingPresetProperties =
@@ -297,7 +316,16 @@ class AdvancedPlaybackController {
           'cscale': 'bilinear',
           'dscale': 'bilinear',
         },
+        UpscalingPreset.anime: _animeUpscalingProperties,
+        UpscalingPreset.anime4k: _animeUpscalingProperties,
       };
+
+  static const _animeResetProperties = <String, String>{
+    'scale-antiring': '0',
+    'deband': 'no',
+    'dither-depth': 'no',
+    'temporal-dither': 'no',
+  };
 
   // `af` yalnız bu derleme-zamanı sabitlerinden beslenir. Böylece gelecekteki
   // menü/shortcut katmanı serbest biçimli bir filter graph enjekte edemez.
@@ -1151,7 +1179,43 @@ class AdvancedPlaybackController {
   }
 
   Future<void> setUpscalingPreset(UpscalingPreset value) async {
+    final wasAnime4k = upscalingPreset == UpscalingPreset.anime4k;
+    final hadAnimeOptions =
+        upscalingPreset == UpscalingPreset.anime ||
+        upscalingPreset == UpscalingPreset.anime4k;
+    final usesAnimeOptions =
+        value == UpscalingPreset.anime || value == UpscalingPreset.anime4k;
+    final shaderPaths = value == UpscalingPreset.anime4k
+        ? await _anime4kShaderResolver.resolve()
+        : null;
     await _applyPropertiesWithReadback(_upscalingPresetProperties[value]!);
+    if (wasAnime4k) {
+      await _backend.command(const [
+        'change-list',
+        'glsl-shaders',
+        'clr',
+        '',
+      ]);
+    }
+    if (shaderPaths != null) {
+      await _backend.command(const [
+        'change-list',
+        'glsl-shaders',
+        'clr',
+        '',
+      ]);
+      for (final path in shaderPaths) {
+        await _backend.command([
+          'change-list',
+          'glsl-shaders',
+          'append',
+          path,
+        ]);
+      }
+    }
+    if (!usesAnimeOptions && hadAnimeOptions) {
+      await _applyPropertiesWithReadback(_animeResetProperties);
+    }
     upscalingPreset = value;
   }
 

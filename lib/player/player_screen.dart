@@ -3448,6 +3448,14 @@ class _PlayerScreenState extends State<PlayerScreen>
                               value: UpscalingPreset.quality,
                               label: Text(l10n.gpuScalingLanczos),
                             ),
+                            ButtonSegment(
+                              value: UpscalingPreset.anime,
+                              label: Text(l10n.gpuScalingAnime),
+                            ),
+                            ButtonSegment(
+                              value: UpscalingPreset.anime4k,
+                              label: Text(l10n.gpuScalingAnime4k),
+                            ),
                           ],
                           selected: {_playback.upscalingPreset},
                           onSelectionChanged: (value) => unawaited(
@@ -4154,6 +4162,8 @@ VideoPreset _videoPresetFromName(String value) => switch (value) {
 
 UpscalingPreset _upscalingPresetFromName(String value) => switch (value) {
   'quality' => UpscalingPreset.quality,
+  'anime' => UpscalingPreset.anime,
+  'anime4k' => UpscalingPreset.anime4k,
   'lowPower' || 'low_power' => UpscalingPreset.lowPower,
   _ => UpscalingPreset.balanced,
 };
@@ -4186,6 +4196,8 @@ String _upscalingPresetStorageName(UpscalingPreset value) => switch (value) {
   UpscalingPreset.lowPower => 'low_power',
   UpscalingPreset.balanced => 'balanced',
   UpscalingPreset.quality => 'quality',
+  UpscalingPreset.anime => 'anime',
+  UpscalingPreset.anime4k => 'anime4k',
 };
 
 AudioPreset _audioPresetFromName(String value) => switch (value) {

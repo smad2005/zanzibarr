@@ -549,6 +549,12 @@ class AppLocalizationsRu extends AppLocalizations {
   String get gpuScalingLanczos => 'lanczos';
 
   @override
+  String get gpuScalingAnime => 'anime';
+
+  @override
+  String get gpuScalingAnime4k => 'anime4k';
+
+  @override
   String get presetLowPower => 'Энергосбережение';
 
   @override

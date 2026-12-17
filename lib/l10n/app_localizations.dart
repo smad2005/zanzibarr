@@ -1064,6 +1064,18 @@ abstract class AppLocalizations {
   /// **'lanczos'**
   String get gpuScalingLanczos;
 
+  /// No description provided for @gpuScalingAnime.
+  ///
+  /// In en, this message translates to:
+  /// **'anime'**
+  String get gpuScalingAnime;
+
+  /// No description provided for @gpuScalingAnime4k.
+  ///
+  /// In en, this message translates to:
+  /// **'anime4k'**
+  String get gpuScalingAnime4k;
+
   /// No description provided for @presetLowPower.
   ///
   /// In en, this message translates to:

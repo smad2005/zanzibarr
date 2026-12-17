@@ -497,6 +497,8 @@ class _TuningDialogReplica extends StatelessWidget {
                     l10n.gpuScalingBilinear,
                     l10n.gpuScalingSpline36,
                     l10n.gpuScalingLanczos,
+                    l10n.gpuScalingAnime,
+                    l10n.gpuScalingAnime4k,
                   ],
                   l10n.gpuScalingLanczos,
                 ),

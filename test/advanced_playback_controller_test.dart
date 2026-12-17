@@ -5,6 +5,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zanzibarr/player/advanced_playback_controller.dart';
+import 'package:zanzibarr/player/anime4k_shaders.dart';
 import 'package:zanzibarr/player/subtitle_fonts.dart';
 
 /// Asset/disk erişimi olmadan font çözümünü taklit eder.
@@ -16,6 +17,17 @@ class _FakeSubtitleFontResolver implements SubtitleFontResolver {
     fontsDir: '/tmp/test-fonts',
     family: subtitleFontFor(id).family,
   );
+}
+
+class _FakeAnime4kShaderResolver implements Anime4kShaderResolver {
+  const _FakeAnime4kShaderResolver();
+
+  @override
+  Future<List<String>> resolve() async => const [
+    '/tmp/anime4k/Anime4K_Clamp_Highlights.glsl',
+    '/tmp/anime4k/Anime4K_Restore_CNN_S.glsl',
+    '/tmp/anime4k/Anime4K_Upscale_CNN_x2_S.glsl',
+  ];
 }
 
 class _FakeBackend implements PlaybackBackend {
@@ -463,6 +475,118 @@ void main() {
       'get:cscale',
       'get:dscale',
     ]);
+  });
+
+  test('anime profili deband/dither yazıp shader yüklemez', () async {
+    final backend = _FakeBackend();
+    final controller = AdvancedPlaybackController(
+      backend,
+      anime4kShaderResolver: const _FakeAnime4kShaderResolver(),
+    );
+
+    await controller.setUpscalingPreset(UpscalingPreset.anime);
+
+    expect(controller.upscalingPreset, UpscalingPreset.anime);
+    expect(backend.properties, {
+      'scale': 'spline36',
+      'cscale': 'spline36',
+      'dscale': 'mitchell',
+      'scale-antiring': '0.3',
+      'deband': 'yes',
+      'deband-iterations': '2',
+      'deband-threshold': '48',
+      'deband-range': '16',
+      'deband-grain': '32',
+      'dither-depth': 'auto',
+      'temporal-dither': 'yes',
+    });
+    expect(backend.calls.where((call) => call.startsWith('command:')), isEmpty);
+  });
+
+  test('anime4k profili deband/dither yazıp shader listesini yükler', () async {
+    final backend = _FakeBackend();
+    final controller = AdvancedPlaybackController(
+      backend,
+      anime4kShaderResolver: const _FakeAnime4kShaderResolver(),
+    );
+
+    await controller.setUpscalingPreset(UpscalingPreset.anime4k);
+
+    expect(controller.upscalingPreset, UpscalingPreset.anime4k);
+    expect(backend.properties, {
+      'scale': 'spline36',
+      'cscale': 'spline36',
+      'dscale': 'mitchell',
+      'scale-antiring': '0.3',
+      'deband': 'yes',
+      'deband-iterations': '2',
+      'deband-threshold': '48',
+      'deband-range': '16',
+      'deband-grain': '32',
+      'dither-depth': 'auto',
+      'temporal-dither': 'yes',
+    });
+    expect(backend.calls.where((call) => call.startsWith('command:')), [
+      'command:change-list glsl-shaders clr ',
+      'command:change-list glsl-shaders append /tmp/anime4k/Anime4K_Clamp_Highlights.glsl',
+      'command:change-list glsl-shaders append /tmp/anime4k/Anime4K_Restore_CNN_S.glsl',
+      'command:change-list glsl-shaders append /tmp/anime4k/Anime4K_Upscale_CNN_x2_S.glsl',
+    ]);
+  });
+
+  test('anime4k profilinden animeye geçince shader listesi kapanır', () async {
+    final backend = _FakeBackend();
+    final controller = AdvancedPlaybackController(
+      backend,
+      anime4kShaderResolver: const _FakeAnime4kShaderResolver(),
+    );
+
+    await controller.setUpscalingPreset(UpscalingPreset.anime4k);
+    backend.calls.clear();
+    await controller.setUpscalingPreset(UpscalingPreset.anime);
+
+    expect(controller.upscalingPreset, UpscalingPreset.anime);
+    expect(backend.calls, contains('command:change-list glsl-shaders clr '));
+    expect(backend.properties['deband'], 'yes');
+    expect(backend.properties['temporal-dither'], 'yes');
+  });
+
+  test('anime profilinden çıkınca filtreler kapatılır', () async {
+    final backend = _FakeBackend();
+    final controller = AdvancedPlaybackController(
+      backend,
+      anime4kShaderResolver: const _FakeAnime4kShaderResolver(),
+    );
+
+    await controller.setUpscalingPreset(UpscalingPreset.anime);
+    backend.calls.clear();
+    await controller.setUpscalingPreset(UpscalingPreset.quality);
+
+    expect(controller.upscalingPreset, UpscalingPreset.quality);
+    expect(backend.calls, isNot(contains(startsWith('command:'))));
+    expect(backend.properties['deband'], 'no');
+    expect(backend.properties['dither-depth'], 'no');
+    expect(backend.properties['temporal-dither'], 'no');
+    expect(backend.properties['scale-antiring'], '0');
+  });
+
+  test('anime4k profilinden çıkınca shader listesi ve filtreler kapatılır', () async {
+    final backend = _FakeBackend();
+    final controller = AdvancedPlaybackController(
+      backend,
+      anime4kShaderResolver: const _FakeAnime4kShaderResolver(),
+    );
+
+    await controller.setUpscalingPreset(UpscalingPreset.anime4k);
+    backend.calls.clear();
+    await controller.setUpscalingPreset(UpscalingPreset.quality);
+
+    expect(controller.upscalingPreset, UpscalingPreset.quality);
+    expect(backend.calls, contains('command:change-list glsl-shaders clr '));
+    expect(backend.properties['deband'], 'no');
+    expect(backend.properties['dither-depth'], 'no');
+    expect(backend.properties['temporal-dither'], 'no');
+    expect(backend.properties['scale-antiring'], '0');
   });
 
   test(
