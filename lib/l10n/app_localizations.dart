@@ -590,6 +590,30 @@ abstract class AppLocalizations {
   /// **'Load from file…'**
   String get loadFromFile;
 
+  /// No description provided for @subtitleDownloadAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Download all subtitles (.zip)'**
+  String get subtitleDownloadAll;
+
+  /// No description provided for @subtitleDownloadAllSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitles saved to {path}'**
+  String subtitleDownloadAllSaved(String path);
+
+  /// No description provided for @subtitleDownloadAllPartial.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitles saved to {path} with warnings: {warning}'**
+  String subtitleDownloadAllPartial(String path, String warning);
+
+  /// No description provided for @subtitleDownloadAllFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not download subtitles: {error}'**
+  String subtitleDownloadAllFailed(String error);
+
   /// No description provided for @auto.
   ///
   /// In en, this message translates to:

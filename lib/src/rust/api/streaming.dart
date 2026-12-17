@@ -6,10 +6,10 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `archive_member_entries`, `build_rar_source`, `build_sevenzip_source`, `cancel_active_stream`, `cancellation_requested`, `ensure_stream_not_cancelled`, `fetch_first_segment`, `fetch_middle_first_segments`, `filename`, `generate_cast_token`, `implied_number`, `install_overlay`, `is_compressed`, `load_stream_selection_blocking`, `load_stream_selection`, `local_lan_ipv4`, `natural_name_cmp`, `next_session_id`, `open_nzb_file`, `playable_entries`, `prepare_stream_source`, `probe_numbered_set`, `read_nzb_bytes`, `read_nzb`, `run_stream_session`, `segment_count`, `select_stream_by_key`, `select_stream`, `set_key`, `split_member_key`, `terminate_stream`, `url_encode_path`, `volume_number_permutation`, `wait_for_cancellation`, `wait_for_stream_ready`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ActiveStream`, `StreamSelection`, `StreamSource`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
-// These functions are ignored (category: IgnoreBecauseExplicitAttribute): `content_type`, `total_len`, `write_range`
+// These functions are ignored because they are not marked as `pub`: `active_stream_source`, `archive_member_entries`, `build_rar_source`, `build_sevenzip_source`, `cancel_active_stream`, `cancellation_requested`, `ensure_stream_not_cancelled`, `fetch_first_segment`, `fetch_middle_first_segments`, `filename`, `generate_cast_token`, `implied_number`, `install_overlay`, `is_compressed`, `load_stream_selection_blocking`, `load_stream_selection`, `local_lan_ipv4`, `natural_name_cmp`, `next_session_id`, `open_nzb_file`, `playable_entries`, `prepare_stream_source`, `probe_numbered_set`, `read_nzb_bytes`, `read_nzb`, `run_stream_session`, `segment_count`, `select_stream_by_key`, `select_stream`, `set_key`, `split_member_key`, `terminate_stream`, `url_encode_path`, `volume_number_permutation`, `wait_for_cancellation`, `wait_for_stream_ready`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ActiveStream`, `StreamRangeReader`, `StreamSelection`, `StreamSessionInput`, `StreamSource`, `VecSink`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `poll_flush`, `poll_shutdown`, `poll_write`
+// These functions are ignored (category: IgnoreBecauseExplicitAttribute): `content_type`, `read_range`, `total_len`, `total_len`, `write_range`
 
 /// NZB'deki oynatılabilir adayları ağa çıkmadan listeler (yalnız dosya
 /// okuma ve ayrıştırma). Sezon paketi gibi çok parçalı NZB'lerde Flutter bu
@@ -26,6 +26,14 @@ Future<List<PlayableEntryDto>> listArchiveEntries({
   config: config,
   nzbPath: nzbPath,
   entryKey: entryKey,
+);
+
+Future<SubtitleArchiveDto> downloadStreamSubtitlesZip({
+  required BigInt sessionId,
+  required List<ExternalSubtitleFile> external_,
+}) => RustLib.instance.api.crateApiStreamingDownloadStreamSubtitlesZip(
+  sessionId: sessionId,
+  external_: external_,
 );
 
 /// NZB'yi doğrular, iptal edilebilir bir hazırlama oturumu başlatır ve session
@@ -66,6 +74,24 @@ Future<StreamInfo> startStream({
 /// görevlerini durdurur. Kimlik artık aktif değilse yeni bir oturuma dokunmaz.
 Future<bool> stopStream({required BigInt sessionId}) =>
     RustLib.instance.api.crateApiStreamingStopStream(sessionId: sessionId);
+
+class ExternalSubtitleFile {
+  final String name;
+  final Uint8List bytes;
+
+  const ExternalSubtitleFile({required this.name, required this.bytes});
+
+  @override
+  int get hashCode => name.hashCode ^ bytes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ExternalSubtitleFile &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          bytes == other.bytes;
+}
 
 /// NZB içindeki oynatılabilir bir aday: doğrudan video ya da bir arşiv seti.
 /// Sezon paketi gibi çok parçalı NZB'lerde kullanıcıya seçim sunulur; seçilen
@@ -208,4 +234,28 @@ class StreamInfo {
           filename == other.filename &&
           segmentCount == other.segmentCount &&
           compressed == other.compressed;
+}
+
+class SubtitleArchiveDto {
+  final Uint8List zipBytes;
+  final List<String> names;
+  final String? warning;
+
+  const SubtitleArchiveDto({
+    required this.zipBytes,
+    required this.names,
+    this.warning,
+  });
+
+  @override
+  int get hashCode => zipBytes.hashCode ^ names.hashCode ^ warning.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SubtitleArchiveDto &&
+          runtimeType == other.runtimeType &&
+          zipBytes == other.zipBytes &&
+          names == other.names &&
+          warning == other.warning;
 }

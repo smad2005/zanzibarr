@@ -9,6 +9,7 @@ pub mod easynews;
 pub mod health;
 pub mod http;
 pub mod locator;
+pub mod mkv_subtitles;
 pub mod newznab;
 pub mod nntp;
 pub mod nntp_source;

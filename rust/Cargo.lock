@@ -745,6 +745,7 @@ dependencies = [
  "flutter_rust_bridge",
  "hmac",
  "md5",
+ "miniz_oxide",
  "once_cell",
  "quick-xml",
  "serde_json",

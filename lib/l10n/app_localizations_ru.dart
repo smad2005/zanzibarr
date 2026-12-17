@@ -272,6 +272,24 @@ class AppLocalizationsRu extends AppLocalizations {
   String get loadFromFile => 'Загрузить из файла…';
 
   @override
+  String get subtitleDownloadAll => 'Скачать все субтитры (.zip)';
+
+  @override
+  String subtitleDownloadAllSaved(String path) {
+    return 'Субтитры сохранены в $path';
+  }
+
+  @override
+  String subtitleDownloadAllPartial(String path, String warning) {
+    return 'Субтитры сохранены в $path с предупреждениями: $warning';
+  }
+
+  @override
+  String subtitleDownloadAllFailed(String error) {
+    return 'Не удалось скачать субтитры: $error';
+  }
+
+  @override
   String get auto => 'Авто';
 
   @override

@@ -23,6 +23,7 @@ Widget _buildChrome({
   VoidCallback? onToggleMute,
   VoidCallback? onLoadExternalAudio,
   VoidCallback? onLoadExternalSubtitle,
+  VoidCallback? onDownloadAllSubtitles,
   ValueChanged<Offset>? onShowAdvancedSettings,
   VoidCallback? onOpenTuning,
   VoidCallback? onOpenExternalPlayer,
@@ -87,6 +88,7 @@ Widget _buildChrome({
           showChapters: showChapters,
           onLoadExternalAudio: onLoadExternalAudio,
           onLoadExternalSubtitle: onLoadExternalSubtitle,
+          onDownloadAllSubtitles: onDownloadAllSubtitles,
           hasMultipleEpisodes: hasMultipleEpisodes,
           onEpisodeSwitch: onEpisodeSwitch,
         ),
@@ -295,6 +297,54 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Dosyadan yükle…'), findsNothing);
+  });
+
+  testWidgets('tüm altyazıları indir girişi menünün başında ve callback tetikler', (
+    tester,
+  ) async {
+    var downloads = 0;
+    await tester.pumpWidget(
+      _buildChrome(
+        onLoadExternalSubtitle: () {},
+        onDownloadAllSubtitles: () => downloads++,
+      ),
+    );
+
+    await tester.tap(find.byTooltip('Altyazı izi'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    final downloadItem = find.widgetWithText(
+      PopupMenuItem<SubtitleTrack>,
+      'Tüm altyazıları indir (.zip)',
+    );
+    expect(downloadItem, findsOneWidget);
+    final items = tester
+        .widgetList<PopupMenuItem<SubtitleTrack>>(
+          find.byType(PopupMenuItem<SubtitleTrack>),
+        )
+        .toList();
+    expect(
+      items.first,
+      same(tester.widget<PopupMenuItem<SubtitleTrack>>(downloadItem)),
+    );
+
+    tester.widget<PopupMenuItem<SubtitleTrack>>(downloadItem).onTap!();
+    Navigator.of(tester.element(downloadItem)).pop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(downloads, 1);
+  });
+
+  testWidgets('tüm altyazıları indir callback yoksa gösterilmez', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildChrome());
+
+    await tester.tap(find.byTooltip('Altyazı izi'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Tüm altyazıları indir (.zip)'), findsNothing);
   });
 
   testWidgets(
