@@ -7,8 +7,8 @@
 //! olarak okunur. İçerideki medya STORE ise her parçanın veri aralığı doğrudan
 //! sunulur; şifreliyse ve NZB parolası biliniyorsa istenen bloklar yerinde
 //! çözülür. Sıkıştırılmış (method != STORE) ve solid arşivler, rastgele
-//! seek'i bozmamak için açıkça reddedilir. RAR4 STORE desteklenir; RAR4
-//! parola koruması (RAR5 -hp'den farklı KDF/AES-128 düzeni) reddedilir.
+//! seek'i bozmamak için açıkça reddedilir. RAR4 STORE ve RAR4 parola koruması
+//! (KDF3/AES-128; -hp başlık + veri, -p yalnız veri) desteklenir.
 //!
 //! Başlık düzeni (RAR5, libarchive rar5 okuyucusuyla çapraz doğrulandı):
 //! imza `52 61 72 21 1A 07 01 00`; ardından bloklar. Her blok:
@@ -47,7 +47,7 @@ use super::archive::{
 use super::nntp::{NntpPool, TlsNntpConnector};
 use super::nzb::{is_playable_media_filename, NzbFile};
 use super::rarcrypt::{
-    self, AES_BLOCK_SIZE, INITV_SIZE, PSW_CHECK_SIZE, SALT_SIZE,
+    self, Kdf3Output, AES_BLOCK_SIZE, INITV_SIZE, PSW_CHECK_SIZE, RAR4_SALT_SIZE, SALT_SIZE,
 };
 use super::server::{content_type_for, RangeSource};
 
@@ -65,6 +65,7 @@ const RAR4_LHD_PASSWORD: u16 = 0x0004;
 const RAR4_LHD_SOLID: u16 = 0x0010;
 const RAR4_LHD_LARGE: u16 = 0x0100;
 const RAR4_LHD_UNICODE: u16 = 0x0200;
+const RAR4_LHD_SALT: u16 = 0x0400;
 const RAR4_METHOD_STORE: u8 = 0x30;
 
 const HEAD_TYPE_MAIN: u64 = 1;
@@ -110,8 +111,6 @@ pub enum RarError {
     MemberNotFound(String),
     #[error("RAR archive is compressed; only STORE archives are playable with seeking")]
     UnsupportedCompression,
-    #[error("RAR4 password protection is unsupported (outside RAR5 -hp scope); unencrypted or RAR5 set required")]
-    UnsupportedRar4Encryption,
     #[error("RAR archive is password-protected and the NZB carries no password")]
     Encrypted,
     #[error("password does not match the RAR archive")]
@@ -171,6 +170,29 @@ struct CachedKdf {
 
 type KdfCache = HashMap<([u8; SALT_SIZE], u8), CachedKdf>;
 
+/// RAR4 KDF3 önbelleği: aynı (parola, tuz) çifti için 0x40000 tur tekrar
+/// koşturulmaz — çok ciltli arşivlerde başlık ve veri tuzları genellikle aynıdır.
+type Kdf3Cache = HashMap<Option<[u8; RAR4_SALT_SIZE]>, Arc<Kdf3Output>>;
+
+fn kdf3_cached(
+    cache: &mut Kdf3Cache,
+    password: &str,
+    salt: Option<[u8; RAR4_SALT_SIZE]>,
+) -> Arc<Kdf3Output> {
+    if let Some(cached) = cache.get(&salt) {
+        return Arc::clone(cached);
+    }
+    let derived = Arc::new(rarcrypt::kdf3(password, salt.as_ref()));
+    cache.insert(salt, Arc::clone(&derived));
+    derived
+}
+
+/// RAR4 dosya verisi şifreleme parametreleri (LHD_PASSWORD / LHD_SALT).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Rar4FileCrypt {
+    salt: Option<[u8; RAR4_SALT_SIZE]>,
+}
+
 /// Dosya başlığındaki crypt extra kaydından (FHEXTRA_CRYPT) okunan veri
 /// şifreleme parametreleri. Tüm split parçalar aynı değerleri taşır.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -194,6 +216,7 @@ struct FileEntry {
     store: bool,
     solid: bool,
     crypt: Option<FileCrypt>,
+    rar4_crypt: Option<Rar4FileCrypt>,
     is_dir: bool,
 }
 
@@ -210,6 +233,7 @@ struct Fragment {
 /// Seçilen dosyanın veri çözümü için türetilmiş anahtar ve başlatma vektörü.
 struct DataCrypt {
     key: Zeroizing<[u8; 32]>,
+    key_len: usize,
     initv: [u8; INITV_SIZE],
 }
 
@@ -248,6 +272,24 @@ impl FragmentMap {
         out
     }
 
+    /// Mantıksal şifreli akıştaki `range`'i set uzayındaki ardışık dilimlere
+    /// çevirir. RAR4 split parçaları 16-hizalı olmadığından şifreli akış
+    /// parça sınırlarından kesintisiz geçer; her parça mantıksal akışta
+    /// `starts[i]..starts[i]+cipher_len` aralığını kaplar.
+    fn cipher_slices(&self, range: Range<u64>) -> Vec<Range<u64>> {
+        let mut out = Vec::new();
+        let mut cursor = range.start;
+        while cursor < range.end {
+            let index = self.starts.partition_point(|&start| start <= cursor) - 1;
+            let fragment = self.fragments[index];
+            let within = cursor - self.starts[index];
+            let take = (range.end - cursor).min(fragment.cipher_len - within);
+            out.push((fragment.set_offset + within)..(fragment.set_offset + within + take));
+            cursor += take;
+        }
+        out
+    }
+
     /// Şifreli bir parça grubu için `range`'i (çözülmüş uzay) okuma
     /// pencerelerine çevirir. CBC zinciri parçalar arasında kesintisiz
     /// ilerlediğinden her pencerenin IV'si ya dosyanın InitV'si (global ilk
@@ -259,37 +301,24 @@ impl FragmentMap {
     /// video-detect bekçisi) ve yüksek bellek basıncına yol açar. Küçük
     /// pencerelerle getir→çöz→yaz döngüsü akışkan kalır.
     fn cipher_windows(&self, range: Range<u64>) -> Vec<CipherWindow> {
+        let cipher_total = self.fragments.iter().map(|fragment| fragment.cipher_len).sum();
         let mut out = Vec::new();
         let mut cursor = range.start;
         while cursor < range.end {
-            let index = self.starts.partition_point(|&start| start <= cursor) - 1;
-            let fragment = self.fragments[index];
-            let within = cursor - self.starts[index];
-            let take = (range.end - cursor)
-                .min(fragment.len - within)
-                .min(MAX_CIPHER_WINDOW);
-
-            let aligned = within / AES_BLOCK_SIZE * AES_BLOCK_SIZE;
-            let end = rarcrypt::round_up_block(within + take)
-                .unwrap_or(fragment.cipher_len)
-                .min(fragment.cipher_len);
-            let iv = if aligned > 0 {
-                // IV, aynı parçanın bir önceki şifreli bloğu.
-                Some((fragment.set_offset + aligned - AES_BLOCK_SIZE)..(fragment.set_offset + aligned))
-            } else if index > 0 {
-                // Parça başı: zincir bir önceki parçanın son bloğundan gelir.
-                let previous = self.fragments[index - 1];
-                Some(
-                    (previous.set_offset + previous.cipher_len - AES_BLOCK_SIZE)
-                        ..(previous.set_offset + previous.cipher_len),
-                )
+            let take = (range.end - cursor).min(MAX_CIPHER_WINDOW);
+            let aligned_start = cursor / AES_BLOCK_SIZE * AES_BLOCK_SIZE;
+            let aligned_end = rarcrypt::round_up_block(cursor + take)
+                .unwrap_or(cipher_total)
+                .min(cipher_total);
+            let iv = if aligned_start >= AES_BLOCK_SIZE {
+                Some((aligned_start - AES_BLOCK_SIZE)..aligned_start)
             } else {
                 None // Global ilk blok: dosyanın InitV'si.
             };
             out.push(CipherWindow {
-                data: (fragment.set_offset + aligned)..(fragment.set_offset + end),
+                data: aligned_start..aligned_end,
                 iv,
-                skip: within - aligned,
+                skip: cursor - aligned_start,
                 take,
             });
             cursor += take;
@@ -374,6 +403,18 @@ impl RarEntrySource {
         self.archive.set_overlays(overlay);
     }
 
+    /// Mantıksal şifreli akıştan `range` baytını parça dilimlerini set
+    /// uzayından okuyup birleştirerek döndürür.
+    async fn read_cipher_range(&self, range: Range<u64>) -> io::Result<Vec<u8>> {
+        let len = usize::try_from(range.end - range.start)
+            .map_err(|_| io::Error::other("RAR cipher range overflow"))?;
+        let mut out = Vec::with_capacity(len);
+        for slice in self.map.cipher_slices(range) {
+            out.extend_from_slice(&self.archive.read_range_bytes(slice).await?);
+        }
+        Ok(out)
+    }
+
     /// Şifreli STORE verisini 16-hizalı pencerelerle okuyup çözer. CBC
     /// zinciri split parçalar arasında kesintisizdir; IV, global ilk blok için
     /// dosyanın InitV'si, diğerlerinde bir önceki şifreli bloktur.
@@ -382,18 +423,18 @@ impl RarEntrySource {
         W: AsyncWrite + Unpin + Send,
     {
         let crypt = self.map.crypt.as_ref().expect("encrypted read plan present");
+        let key = &crypt.key[..crypt.key_len];
         for window in self.map.cipher_windows(range) {
             let iv: [u8; INITV_SIZE] = match window.iv {
                 None => crypt.initv,
                 Some(iv_range) => self
-                    .archive
-                    .read_range_bytes(iv_range)
+                    .read_cipher_range(iv_range)
                     .await?
                     .try_into()
                     .map_err(|_| io::Error::other("RAR CBC zinciri bozuk"))?,
             };
-            let mut buffer = self.archive.read_range_bytes(window.data).await?;
-            if !rarcrypt::decrypt_cbc(&crypt.key, &iv, &mut buffer) {
+            let mut buffer = self.read_cipher_range(window.data).await?;
+            if !rarcrypt::decrypt_cbc(key, &iv, &mut buffer) {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "could not decrypt RAR data",
@@ -648,6 +689,7 @@ fn parse_volume<R: Read + Seek>(
     volume_end: u64,
     password: Option<&str>,
     kdf_cache: &mut KdfCache,
+    kdf3_cache: &mut Kdf3Cache,
 ) -> Result<Vec<FileEntry>, RarError> {
     let mut parser = VolumeParser {
         reader,
@@ -658,7 +700,7 @@ fn parse_volume<R: Read + Seek>(
     let mut signature = [0u8; 7];
     parser.read_exact(&mut signature)?;
     if signature == *RAR4_SIGNATURE {
-        return parse_volume_rar4(&mut parser, volume_start);
+        return parse_volume_rar4(&mut parser, volume_start, password, kdf3_cache);
     }
     let mut version_byte = [0u8; 1];
     parser.read_exact(&mut version_byte)?;
@@ -892,77 +934,144 @@ fn parse_rar5_main_volume_number(head_flags: u64, body: &[u8]) -> Option<u64> {
     read_vint_slice(&mut cursor).ok()
 }
 
-/// RAR4/RAR3 cildini blok blok okuyup STORE parça adaylarını toplar.
+/// RAR4 cildindeki düz (şifresiz) bir bloğu CRC doğrulamalı okur:
+/// HEAD_CRC(2), HEAD_TYPE(1), HEAD_FLAGS(2), HEAD_SIZE(2) + gövde.
+fn read_rar4_plain_block<R: Read + Seek>(
+    parser: &mut VolumeParser<'_, R>,
+) -> Result<(u8, u16, Vec<u8>), RarError> {
+    let mut head = [0u8; 7];
+    parser.read_exact(&mut head)?;
+    let expected_crc = u16::from_le_bytes([head[0], head[1]]);
+    let head_type = head[2];
+    let head_flags = u16::from_le_bytes([head[3], head[4]]);
+    let head_size = u64::from(u16::from_le_bytes([head[5], head[6]]));
+    if head_size < 7 {
+        return Err(RarError::InvalidLayout(format!(
+            "RAR4 block size {head_size} is invalid"
+        )));
+    }
+    let body_len = head_size - 7;
+    if body_len > parser.remaining() {
+        return Err(parser.unexpected_eof());
+    }
+    let mut body = vec![0u8; body_len as usize];
+    parser.read_exact(&mut body)?;
+    let mut crc_input = Vec::with_capacity((head_size - 2) as usize);
+    crc_input.extend_from_slice(&head[2..]);
+    crc_input.extend_from_slice(&body);
+    if crc32fast::hash(&crc_input) as u16 != expected_crc {
+        return Err(RarError::Header("RAR4 block CRC mismatch".into()));
+    }
+    Ok((head_type, head_flags, body))
+}
+
+/// RAR4 cildini blok blok okuyup STORE parça adaylarını toplar.
 ///
 /// Blok düzeni: HEAD_CRC(2, HEAD_TYPE..başlık sonu CRC32'sinin alt 16 bit'i),
-/// HEAD_TYPE(1), HEAD_FLAGS(2), HEAD_SIZE(2), [ADD_SIZE(4) — bayrak 0x8000].
-/// Veri şifrelemesi (LHD_PASSWORD) ve başlık şifrelemesi (MHD_PASSWORD/-hp)
-/// RAR5'ten farklı bir KDF/AES-128 düzeni gerektirdiğinden açıkça reddedilir;
-/// sıkıştırılmış girdiler (method != 0x30) RAR5'te olduğu gibi kurulum
-/// aşamasında elenir.
+/// HEAD_TYPE(1), HEAD_FLAGS(2), HEAD_SIZE(2), gövde. LONG_BLOCK (0x8000)
+/// işaretli bloklarda gövdenin ilk 4 baytı ADD_SIZE'dır (FILE'da PACK_SIZE
+/// ile aynı alan). `-hp` arşivlerde MAIN açıktır; MHD_PASSWORD işaretliyse
+/// sonraki her blok diskte `tuz(8) + AES-128-CBC(ALIGN(HEAD_SIZE,16))`
+/// biçimindedir ve blok başına kendi tuzuyla KDF3 türetilir.
 fn parse_volume_rar4<R: Read + Seek>(
     parser: &mut VolumeParser<'_, R>,
     volume_start: u64,
+    password: Option<&str>,
+    kdf3_cache: &mut Kdf3Cache,
 ) -> Result<Vec<FileEntry>, RarError> {
     let mut entries = Vec::new();
+    let (first_type, first_flags, _first_body) = read_rar4_plain_block(parser)?;
+    if first_type != RAR4_HEAD_TYPE_MAIN {
+        return Err(RarError::InvalidLayout(
+            "RAR4 volume does not start with a MAIN header".into(),
+        ));
+    }
+    let encrypted_headers = first_flags & RAR4_MAIN_FLAG_PASSWORD != 0;
+    if encrypted_headers && password.is_none() {
+        return Err(RarError::Encrypted);
+    }
+
     loop {
-        // En küçük blok 7 bayt; kalan artık cilt sonu dolgusu sayılır.
-        if parser.remaining() < 7 {
-            break;
-        }
         let block_start = parser.position - volume_start;
-        let mut head = [0u8; 7];
-        parser.read_exact(&mut head)?;
-        let expected_crc = u16::from_le_bytes([head[0], head[1]]);
-        let head_type = head[2];
-        let head_flags = u16::from_le_bytes([head[3], head[4]]);
-        let head_size = u64::from(u16::from_le_bytes([head[5], head[6]]));
-        if head_size < 7 {
-            return Err(RarError::InvalidLayout(format!(
-                "RAR4 block size {head_size} is invalid"
-            )));
-        }
-        if head_size - 7 > parser.remaining() {
-            return Err(parser.unexpected_eof());
-        }
+        let (head_type, head_flags, body) = if encrypted_headers {
+            if parser.remaining() < (RAR4_SALT_SIZE as u64 + AES_BLOCK_SIZE) {
+                break;
+            }
+            let mut salt = [0u8; RAR4_SALT_SIZE];
+            parser.read_exact(&mut salt)?;
+            let derived = kdf3_cached(
+                kdf3_cache,
+                password.expect("checked above"),
+                Some(salt),
+            );
+            let mut first_cipher = [0u8; AES_BLOCK_SIZE as usize];
+            parser.read_exact(&mut first_cipher)?;
+            let mut first_plain = first_cipher;
+            if !rarcrypt::decrypt_cbc(&derived.key[..], &derived.initv, &mut first_plain) {
+                return Err(RarError::WrongPassword);
+            }
+            let expected_crc = u16::from_le_bytes([first_plain[0], first_plain[1]]);
+            let head_type = first_plain[2];
+            let head_flags = u16::from_le_bytes([first_plain[3], first_plain[4]]);
+            let head_size = u64::from(u16::from_le_bytes([first_plain[5], first_plain[6]]));
+            if head_size < 7 {
+                return Err(RarError::WrongPassword);
+            }
+            let crypt_len = rarcrypt::round_up_block(head_size)
+                .ok_or_else(|| RarError::InvalidLayout("RAR4 header size overflow".into()))?;
+            let rest_len = crypt_len - AES_BLOCK_SIZE;
+            if rest_len > parser.remaining() {
+                return Err(RarError::WrongPassword);
+            }
+            let mut buffer = Vec::with_capacity(crypt_len as usize);
+            buffer.extend_from_slice(&first_cipher);
+            if rest_len > 0 {
+                let start = buffer.len();
+                buffer.resize(start + rest_len as usize, 0);
+                parser.read_exact(&mut buffer[start..])?;
+            }
+            if !rarcrypt::decrypt_cbc(&derived.key[..], &derived.initv, &mut buffer) {
+                return Err(RarError::WrongPassword);
+            }
+            buffer.truncate(head_size as usize);
+            if crc32fast::hash(&buffer[2..]) as u16 != expected_crc {
+                return Err(RarError::WrongPassword);
+            }
+            (head_type, head_flags, buffer[7..].to_vec())
+        } else {
+            if parser.remaining() < 7 {
+                break;
+            }
+            read_rar4_plain_block(parser)?
+        };
 
         let long_block = head_flags & RAR4_FLAG_LONG_BLOCK != 0;
-        // CRC, HEAD_TYPE baytından başlık sonuna kadar hesaplanır.
-        let mut crc_input = head[2..].to_vec();
         let add_size = if long_block {
-            let mut add = [0u8; 4];
-            parser.read_exact(&mut add)?;
-            crc_input.extend_from_slice(&add);
-            u64::from(u32::from_le_bytes(add))
+            if body.len() < 4 {
+                return Err(RarError::InvalidLayout(format!(
+                    "RAR4 block at {block_start:#x} is too short for ADD_SIZE"
+                )));
+            }
+            u64::from(u32::from_le_bytes(
+                body[0..4].try_into().expect("4 bayt"),
+            ))
         } else {
             0
         };
-        let body_len = head_size - 7 - if long_block { 4 } else { 0 };
-        let mut body = vec![0u8; body_len as usize];
-        parser.read_exact(&mut body)?;
-        crc_input.extend_from_slice(&body);
-        if crc32fast::hash(&crc_input) as u16 != expected_crc {
-            return Err(RarError::Header("RAR4 block CRC mismatch".into()));
-        }
 
         match head_type {
-            RAR4_HEAD_TYPE_MAIN => {
-                if head_flags & RAR4_MAIN_FLAG_PASSWORD != 0 {
-                    return Err(RarError::UnsupportedRar4Encryption);
-                }
-                parser.skip(add_size)?;
-            }
+            RAR4_HEAD_TYPE_MAIN => parser.skip(add_size)?,
             RAR4_HEAD_TYPE_FILE => {
                 let mut entry = parse_rar4_file_body(&body, head_flags).map_err(|error| {
-                    // Tanı izi: CRC'si tutan bir FILE bloğu gövdesi beklenenden
-                    // kısaysa, gerçek başlık baytlarını hataya göm — sahadan
-                    // gelen hata metni kök neden kanalıdır (PTer serisiyle aynı
-                    // yöntem). Gizli veri içermez, yalnızca arşiv yapısıdır.
                     if let RarError::Header(message) = &error {
-                        let hex: String =
-                            body.iter().take(32).map(|byte| format!("{byte:02x}")).collect();
+                        let hex: String = body
+                            .iter()
+                            .take(32)
+                            .map(|byte| format!("{byte:02x}"))
+                            .collect();
                         let trace = format!(
-                            "{message} [rar4 vol_off={block_start:#x} flags={head_flags:#06x} hsz={head_size} add={add_size} body={hex}]"
+                            "{message} [rar4 vol_off={block_start:#x} flags={head_flags:#06x} hsz={} add={add_size} body={hex}]",
+                            7 + body.len()
                         );
                         eprintln!("zanzibarr rar4 parse trace: {trace}");
                         RarError::Header(trace)
@@ -996,9 +1105,6 @@ fn parse_rar4_file_body(body: &[u8], head_flags: u16) -> Result<FileEntry, RarEr
     if body.len() < 25 {
         return Err(RarError::Header("RAR4 FILE header is short".into()));
     }
-    if head_flags & RAR4_LHD_PASSWORD != 0 {
-        return Err(RarError::UnsupportedRar4Encryption);
-    }
     let pack_low = u64::from(u32::from_le_bytes(body[0..4].try_into().expect("4 bayt")));
     let unp_low = u64::from(u32::from_le_bytes(body[4..8].try_into().expect("4 bayt")));
     let host_os = body[8];
@@ -1030,6 +1136,17 @@ fn parse_rar4_file_body(body: &[u8], head_flags: u16) -> Result<FileEntry, RarEr
     if name.is_empty() {
         return Err(RarError::Header("could not decode RAR4 filename".into()));
     }
+    position += name_size;
+    let mut salt = None;
+    if head_flags & RAR4_LHD_SALT != 0 {
+        if body.len() < position + RAR4_SALT_SIZE {
+            return Err(RarError::Header("RAR4 salt field is short".into()));
+        }
+        let mut value = [0u8; RAR4_SALT_SIZE];
+        value.copy_from_slice(&body[position..position + RAR4_SALT_SIZE]);
+        salt = Some(value);
+    }
+    let rar4_crypt = (head_flags & RAR4_LHD_PASSWORD != 0).then_some(Rar4FileCrypt { salt });
     // RAR4'te dizin bayrağı yok; host özniteliği veya ad sondan anlaşılır.
     let is_dir = (host_os == 3 && attr & 0x10 != 0)
         || name.ends_with('/')
@@ -1045,6 +1162,7 @@ fn parse_rar4_file_body(body: &[u8], head_flags: u16) -> Result<FileEntry, RarEr
         store: method == RAR4_METHOD_STORE,
         solid: head_flags & RAR4_LHD_SOLID != 0,
         crypt: None,
+        rar4_crypt,
         is_dir,
     })
 }
@@ -1229,6 +1347,7 @@ fn parse_file_header(
         store: (compression_info >> 7) & 0x7 == 0,
         solid: compression_info & 0x40 != 0,
         crypt,
+        rar4_crypt: None,
         is_dir: file_flags & FILE_FLAG_DIRECTORY != 0,
     })
 }
@@ -1327,8 +1446,9 @@ fn build_fragment_map_for<R: Read + Seek>(
     password: Option<&str>,
     member: Option<&str>,
 ) -> Result<FragmentMap, RarError> {
-    let parts = collect_playable_parts(reader, volumes, password, member)?;
-    validate_and_build(&parts, password)
+    let mut kdf3_cache = Kdf3Cache::new();
+    let parts = collect_playable_parts(reader, volumes, password, member, &mut kdf3_cache)?;
+    validate_and_build(&parts, password, &mut kdf3_cache)
 }
 
 fn list_members<R: Read + Seek>(
@@ -1336,7 +1456,8 @@ fn list_members<R: Read + Seek>(
     volumes: &[(u64, u64)],
     password: Option<&str>,
 ) -> Result<Vec<ArchiveMember>, RarError> {
-    Ok(collect_file_groups(reader, volumes, password)?
+    let mut kdf3_cache = Kdf3Cache::new();
+    Ok(collect_file_groups(reader, volumes, password, &mut kdf3_cache)?
         .into_iter()
         .filter(|(_, parts)| is_playable_media_filename(&parts[0].entry.name))
         .map(|(_, parts)| ArchiveMember {
@@ -1380,8 +1501,9 @@ fn collect_playable_parts<R: Read + Seek>(
     volumes: &[(u64, u64)],
     password: Option<&str>,
     member: Option<&str>,
+    kdf3_cache: &mut Kdf3Cache,
 ) -> Result<Vec<FragmentPart>, RarError> {
-    let mut groups = collect_file_groups(reader, volumes, password)?;
+    let mut groups = collect_file_groups(reader, volumes, password, kdf3_cache)?;
     let index = match member {
         Some(name) => groups
             .iter()
@@ -1402,11 +1524,12 @@ fn collect_file_groups<R: Read + Seek>(
     reader: &mut R,
     volumes: &[(u64, u64)],
     password: Option<&str>,
+    kdf3_cache: &mut Kdf3Cache,
 ) -> Result<Vec<(String, Vec<FragmentPart>)>, RarError> {
     // (küçük harf ad) -> parça listesi; ekleme sırası korunur.
     let mut groups: Vec<(String, Vec<FragmentPart>)> = Vec::new();
-    // Ciltler arası KDF önbelleği: aynı salt'ı taşıyan -hp ciltlerinde pahalı
-    // anahtar türetimi bir kez çalışır.
+    // Ciltler arası RAR5 KDF önbelleği: aynı salt'ı taşıyan -hp ciltlerinde
+    // pahalı anahtar türetimi bir kez çalışır.
     let mut kdf_cache = KdfCache::new();
 
     for (volume_index, &(volume_start, volume_len)) in volumes.iter().enumerate() {
@@ -1414,15 +1537,18 @@ fn collect_file_groups<R: Read + Seek>(
             .checked_add(volume_len)
             .ok_or_else(|| RarError::InvalidLayout("volume offset overflow".into()))?;
         reader.seek(SeekFrom::Start(volume_start))?;
-        let volume_entries =
-            parse_volume(reader, volume_start, volume_end, password, &mut kdf_cache).map_err(
-                |error| match error {
-                    RarError::Header(message) => {
-                        RarError::Header(format!("vol#{volume_index} {message}"))
-                    }
-                    other => other,
-                },
-            )?;
+        let volume_entries = parse_volume(
+            reader,
+            volume_start,
+            volume_end,
+            password,
+            &mut kdf_cache,
+            kdf3_cache,
+        )
+        .map_err(|error| match error {
+            RarError::Header(message) => RarError::Header(format!("vol#{volume_index} {message}")),
+            other => other,
+        })?;
         for entry in volume_entries {
             if entry.is_dir {
                 continue;
@@ -1480,7 +1606,14 @@ pub(crate) async fn probe_compressed_plan(
     let parts = run_blocking_cancellable(cancellation, move |reader_cancellation| {
         let mut reader =
             BlockingArchiveReader::new(archive_for_parser, runtime, reader_cancellation);
-        collect_playable_parts(&mut reader, &layout, password.as_deref(), member.as_deref())
+        let mut kdf3_cache = Kdf3Cache::new();
+        collect_playable_parts(
+            &mut reader,
+            &layout,
+            password.as_deref(),
+            member.as_deref(),
+            &mut kdf3_cache,
+        )
     })
     .await?;
 
@@ -1505,7 +1638,38 @@ struct FragmentPart {
 
 /// Seçilen parça grubu şifreliyse dosya anahtarını türetir. Parolanın
 /// doğruluğu, dosya crypt kaydındaki PswCheck ile (varsa) kanıtlanır.
-fn derive_data_crypt(parts: &[FragmentPart], password: Option<&str>) -> Result<Option<DataCrypt>, RarError> {
+fn derive_data_crypt(
+    parts: &[FragmentPart],
+    password: Option<&str>,
+    kdf3_cache: &mut Kdf3Cache,
+) -> Result<Option<DataCrypt>, RarError> {
+    let rar4_parts = parts
+        .iter()
+        .filter(|part| part.entry.rar4_crypt.is_some())
+        .count();
+    if rar4_parts > 0 {
+        if rar4_parts != parts.len() {
+            return Err(RarError::InvalidLayout(format!(
+                "`{}` is partially encrypted, partially not",
+                parts[0].entry.name
+            )));
+        }
+        let first = parts[0]
+            .entry
+            .rar4_crypt
+            .as_ref()
+            .expect("checked above");
+        let password = password.ok_or(RarError::Encrypted)?;
+        let derived = kdf3_cached(kdf3_cache, password, first.salt);
+        let mut key = [0u8; 32];
+        key[..16].copy_from_slice(&derived.key[..]);
+        return Ok(Some(DataCrypt {
+            key: Zeroizing::new(key),
+            key_len: 16,
+            initv: derived.initv,
+        }));
+    }
+
     let Some(first) = &parts[0].entry.crypt else {
         if parts.iter().any(|part| part.entry.crypt.is_some()) {
             return Err(RarError::InvalidLayout(format!(
@@ -1543,15 +1707,21 @@ fn derive_data_crypt(parts: &[FragmentPart], password: Option<&str>) -> Result<O
     }
     Ok(Some(DataCrypt {
         key: derived.key,
+        key_len: 32,
         initv: first.initv,
     }))
 }
 
-fn validate_and_build(parts: &[FragmentPart], password: Option<&str>) -> Result<FragmentMap, RarError> {
+fn validate_and_build(
+    parts: &[FragmentPart],
+    password: Option<&str>,
+    kdf3_cache: &mut Kdf3Cache,
+) -> Result<FragmentMap, RarError> {
     // Şifreli + parolasız (Encrypted) ve şifreli + yanlış parola
     // (WrongPassword) kontrolleri sıkıştırma kontrolünden önce gelir: önce
     // şifre çözülür, method kontrolü aynen uygulanır.
-    let crypt = derive_data_crypt(parts, password)?;
+    let crypt = derive_data_crypt(parts, password, kdf3_cache)?;
+    let rar4_encrypted = parts.iter().any(|part| part.entry.rar4_crypt.is_some());
     for part in parts {
         if !part.entry.store || part.entry.solid {
             return Err(RarError::UnsupportedCompression);
@@ -1609,21 +1779,39 @@ fn validate_and_build(parts: &[FragmentPart], password: Option<&str>) -> Result<
     })?;
     let declared = parts[0].entry.unpacked_size;
     if crypt.is_some() {
-        // Şifreli veri 16-hizalıdır: her parça blok katı, toplam şifreli
-        // boyut unpacked'ın 16'ya yuvarlısıdır (padding yalnız son parçada).
-        for part in parts {
-            if part.entry.data_size % AES_BLOCK_SIZE != 0 {
+        if rar4_encrypted {
+            // RAR4'te split parçaları 16-hizalı değildir; CBC zinciri
+            // parçalar boyunca kesintisiz aktığından yalnız toplam şifreli
+            // boyut, unpacked'ın 16'ya yuvarlısına eşit olmalıdır.
+            let expected = rarcrypt::round_up_block(declared).ok_or_else(|| {
+                RarError::InvalidLayout(format!(
+                    "`{}` encrypted size overflows",
+                    parts[0].entry.name
+                ))
+            })?;
+            if cipher_total != expected {
                 return Err(RarError::InvalidLayout(format!(
-                    "`{}` encrypted part size is not 16-byte aligned; set is corrupt",
-                    part.entry.name
+                    "`{}` encrypted parts total {cipher_total} bytes but the header declares {declared}; set is incomplete or corrupt",
+                    parts[0].entry.name
                 )));
             }
-        }
-        if cipher_total < declared || cipher_total - declared >= AES_BLOCK_SIZE {
-            return Err(RarError::InvalidLayout(format!(
-                "`{}` encrypted parts total {cipher_total} bytes but the header declares {declared}; set is incomplete or corrupt",
-                parts[0].entry.name
-            )));
+        } else {
+            // Şifreli veri 16-hizalıdır: her parça blok katı, toplam şifreli
+            // boyut unpacked'ın 16'ya yuvarlısıdır (padding yalnız son parçada).
+            for part in parts {
+                if part.entry.data_size % AES_BLOCK_SIZE != 0 {
+                    return Err(RarError::InvalidLayout(format!(
+                        "`{}` encrypted part size is not 16-byte aligned; set is corrupt",
+                        part.entry.name
+                    )));
+                }
+            }
+            if cipher_total < declared || cipher_total - declared >= AES_BLOCK_SIZE {
+                return Err(RarError::InvalidLayout(format!(
+                    "`{}` encrypted parts total {cipher_total} bytes but the header declares {declared}; set is incomplete or corrupt",
+                    parts[0].entry.name
+                )));
+            }
         }
     } else if cipher_total != declared {
         return Err(RarError::InvalidLayout(format!(
@@ -1950,21 +2138,14 @@ mod tests {
 
     // -- RAR4 fixture yardımcıları -------------------------------------------
 
-    /// CRC'si doğru hesaplanmış RAR4 bloğu üretir.
+    /// CRC'si doğru hesaplanmış RAR4 bloğu üretir. `body`, ADD_SIZE dahil
+    /// (LONG_BLOCK'ta ilk 4 bayt) başlık gövdesidir.
     fn rar4_block(head_type: u8, head_flags: u16, body: &[u8], data: &[u8]) -> Vec<u8> {
-        let mut flags = head_flags;
-        if !data.is_empty() {
-            flags |= RAR4_FLAG_LONG_BLOCK;
-        }
-        let long = flags & RAR4_FLAG_LONG_BLOCK != 0;
-        let head_size = (7 + if long { 4 } else { 0 } + body.len()) as u16;
+        let head_size = (7 + body.len()) as u16;
 
         let mut crc_input = vec![head_type];
-        crc_input.extend_from_slice(&flags.to_le_bytes());
+        crc_input.extend_from_slice(&head_flags.to_le_bytes());
         crc_input.extend_from_slice(&head_size.to_le_bytes());
-        if long {
-            crc_input.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        }
         crc_input.extend_from_slice(body);
 
         let mut out = (crc32fast::hash(&crc_input) as u16).to_le_bytes().to_vec();
@@ -1974,7 +2155,11 @@ mod tests {
     }
 
     fn rar4_main_block() -> Vec<u8> {
-        rar4_block(RAR4_HEAD_TYPE_MAIN, 0, &[0u8; 6], &[])
+        rar4_main_block_with_flags(0)
+    }
+
+    fn rar4_main_block_with_flags(flags: u16) -> Vec<u8> {
+        rar4_block(RAR4_HEAD_TYPE_MAIN, flags, &[0u8; 6], &[])
     }
 
     fn rar4_endarc_block() -> Vec<u8> {
@@ -1982,18 +2167,75 @@ mod tests {
     }
 
     fn rar4_file_block(name: &str, data: &[u8], unp_total: u64, method: u8, flags: u16) -> Vec<u8> {
+        rar4_file_block_with_salt(name, data, unp_total, method, flags, None)
+    }
+
+    fn rar4_file_block_with_salt(
+        name: &str,
+        data: &[u8],
+        unp_total: u64,
+        method: u8,
+        flags: u16,
+        salt: Option<[u8; RAR4_SALT_SIZE]>,
+    ) -> Vec<u8> {
+        let (flags, body) = rar4_file_body(
+            name,
+            data.len(),
+            crc32fast::hash(data),
+            unp_total,
+            method,
+            flags,
+            salt,
+        );
+        rar4_block(RAR4_HEAD_TYPE_FILE, flags, &body, data)
+    }
+
+    fn rar4_file_header_with_salt(
+        name: &str,
+        data: &[u8],
+        unp_total: u64,
+        method: u8,
+        flags: u16,
+        salt: Option<[u8; RAR4_SALT_SIZE]>,
+    ) -> Vec<u8> {
+        let (flags, body) = rar4_file_body(
+            name,
+            data.len(),
+            crc32fast::hash(data),
+            unp_total,
+            method,
+            flags,
+            salt,
+        );
+        rar4_block(RAR4_HEAD_TYPE_FILE, flags, &body, &[])
+    }
+
+    fn rar4_file_body(
+        name: &str,
+        data_len: usize,
+        file_crc: u32,
+        unp_total: u64,
+        method: u8,
+        flags: u16,
+        salt: Option<[u8; RAR4_SALT_SIZE]>,
+    ) -> (u16, Vec<u8>) {
         let mut body = Vec::new();
-        body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        body.extend_from_slice(&(data_len as u32).to_le_bytes());
         body.extend_from_slice(&(unp_total as u32).to_le_bytes());
         body.push(3); // host_os: win32
-        body.extend_from_slice(&crc32fast::hash(data).to_le_bytes());
+        body.extend_from_slice(&file_crc.to_le_bytes());
         body.extend_from_slice(&[0u8; 4]); // ftime
-        body.push(20); // unp_ver: 2.0
+        body.push(29); // unp_ver: 3.0
         body.push(method);
         body.extend_from_slice(&(name.len() as u16).to_le_bytes());
         body.extend_from_slice(&[0u8; 4]); // attr
         body.extend_from_slice(name.as_bytes());
-        rar4_block(RAR4_HEAD_TYPE_FILE, flags, &body, data)
+        let mut flags = flags | RAR4_FLAG_LONG_BLOCK;
+        if let Some(salt) = salt {
+            body.extend_from_slice(&salt);
+            flags |= RAR4_LHD_SALT;
+        }
+        (flags, body)
     }
 
     fn rar4_volume(blocks: &[Vec<u8>]) -> Vec<u8> {
@@ -2036,7 +2278,7 @@ mod tests {
         body.extend_from_slice(b"movie.mkv");
         let bytes = rar4_volume(&[
             rar4_block(0x73, 0, &[0u8; 6], &[]),
-            rar4_block(0x74, 0, &body, &data),
+            rar4_block(0x74, RAR4_FLAG_LONG_BLOCK, &body, &data),
             rar4_block(0x7B, 0, &[0u8; 6], &[]),
         ]);
         let len = bytes.len() as u64;
@@ -2046,12 +2288,12 @@ mod tests {
     }
 
     #[test]
-    fn rar4_sifreli_ana_baslik_dosya_basligi_sanilmaz() {
+    fn rar4_sifreli_ana_baslik_parolasiz_reddedilir() {
         let bytes = rar4_volume(&[rar4_block(0x73, 0x0191, &[0u8; 6], &[])]);
         let len = bytes.len() as u64;
         assert!(matches!(
             build_fragment_map(&mut Cursor::new(bytes), &[(0, len)], None),
-            Err(RarError::UnsupportedRar4Encryption)
+            Err(RarError::Encrypted)
         ));
     }
 
@@ -2233,8 +2475,247 @@ mod tests {
         let len = bytes.len() as u64;
         assert!(matches!(
             build_fragment_map(&mut Cursor::new(bytes), &[(0, len)], None),
-            Err(RarError::UnsupportedRar4Encryption)
+            Err(RarError::Encrypted)
         ));
+    }
+
+    fn rar4_cbc_encrypt(
+        password: &str,
+        salt: [u8; RAR4_SALT_SIZE],
+        plain: &[u8],
+    ) -> Vec<u8> {
+        let derived = rarcrypt::kdf3(password, Some(&salt));
+        let padded = rarcrypt::round_up_block(plain.len() as u64).unwrap() as usize;
+        let mut buffer = plain.to_vec();
+        buffer.resize(padded, 0);
+        let encryptor =
+            cbc::Encryptor::<aes::Aes128>::new_from_slices(&derived.key[..], &derived.initv)
+                .unwrap();
+        encryptor
+            .encrypt_padded_mut::<cbc::cipher::block_padding::NoPadding>(&mut buffer, padded)
+            .unwrap();
+        buffer
+    }
+
+    fn rar4_encrypted_header(
+        password: &str,
+        salt: [u8; RAR4_SALT_SIZE],
+        block: &[u8],
+    ) -> Vec<u8> {
+        let mut out = salt.to_vec();
+        out.extend_from_slice(&rar4_cbc_encrypt(password, salt, block));
+        out
+    }
+
+    struct Rar4EncryptedFixture {
+        password: String,
+        volumes: Vec<Vec<u8>>,
+    }
+
+    fn build_rar4_hp_fixture(password: &str, plain: &[u8], splits: &[usize]) -> Rar4EncryptedFixture {
+        let header_salt = [0x51u8; RAR4_SALT_SIZE];
+        let data_salt = [0x62u8; RAR4_SALT_SIZE];
+        let cipher = rar4_cbc_encrypt(password, data_salt, plain);
+        let mut parts = Vec::new();
+        let mut start = 0usize;
+        for &split in splits {
+            let end = start + split;
+            parts.push(&cipher[start..end]);
+            start = end;
+        }
+        parts.push(&cipher[start..]);
+        let total = plain.len() as u64;
+        let count = parts.len();
+        let volumes = parts
+            .iter()
+            .enumerate()
+            .map(|(index, part)| {
+                let mut flags = RAR4_LHD_PASSWORD;
+                if index > 0 {
+                    flags |= RAR4_LHD_SPLIT_BEFORE;
+                }
+                if index + 1 < count {
+                    flags |= RAR4_LHD_SPLIT_AFTER;
+                }
+                let file = rar4_file_header_with_salt(
+                    "movie.mkv",
+                    part,
+                    total,
+                    RAR4_METHOD_STORE,
+                    flags,
+                    Some(data_salt),
+                );
+                let mut volume = RAR4_SIGNATURE.to_vec();
+                volume
+                    .extend_from_slice(&rar4_main_block_with_flags(RAR4_MAIN_FLAG_PASSWORD));
+                volume.extend_from_slice(&rar4_encrypted_header(
+                    password,
+                    header_salt,
+                    &file,
+                ));
+                volume.extend_from_slice(part);
+                volume.extend_from_slice(&rar4_encrypted_header(
+                    password,
+                    header_salt,
+                    &rar4_endarc_block(),
+                ));
+                volume
+            })
+            .collect();
+        Rar4EncryptedFixture {
+            password: password.to_string(),
+            volumes,
+        }
+    }
+
+    fn build_rar4_data_only_fixture(
+        password: &str,
+        plain: &[u8],
+        first_len: usize,
+    ) -> Rar4EncryptedFixture {
+        let data_salt = [0x73u8; RAR4_SALT_SIZE];
+        let cipher = rar4_cbc_encrypt(password, data_salt, plain);
+        let (first, second) = cipher.split_at(first_len);
+        let total = plain.len() as u64;
+        let first_block = rar4_file_block_with_salt(
+            "film.mkv",
+            first,
+            total,
+            RAR4_METHOD_STORE,
+            RAR4_LHD_PASSWORD | RAR4_LHD_SPLIT_AFTER,
+            Some(data_salt),
+        );
+        let second_block = rar4_file_block_with_salt(
+            "film.mkv",
+            second,
+            total,
+            RAR4_METHOD_STORE,
+            RAR4_LHD_PASSWORD | RAR4_LHD_SPLIT_BEFORE,
+            Some(data_salt),
+        );
+        let volumes = vec![
+            rar4_volume(&[rar4_main_block(), first_block, rar4_endarc_block()]),
+            rar4_volume(&[rar4_main_block(), second_block, rar4_endarc_block()]),
+        ];
+        Rar4EncryptedFixture {
+            password: password.to_string(),
+            volumes,
+        }
+    }
+
+    #[test]
+    fn rar4_hp_cok_ciltli_set_parcalanmis_cbc_akisiyla_cozulur() {
+        let plain: Vec<u8> = (0..1000u32)
+            .map(|i| ((i * 13 + i / 7) % 256) as u8)
+            .collect();
+        let fixture = build_rar4_hp_fixture("rar4sifre", &plain, &[333, 511]);
+        let bytes = concat(&fixture.volumes);
+        let map = build_fragment_map(
+            &mut Cursor::new(bytes.clone()),
+            &layout(&fixture.volumes),
+            Some(&fixture.password),
+        )
+        .unwrap();
+        assert_eq!(map.filename, "movie.mkv");
+        assert_eq!(map.total_len, plain.len() as u64);
+        assert_eq!(map.fragments.len(), 3);
+        assert!(map.crypt.is_some());
+        for range in [
+            0..plain.len() as u64,
+            0..16,
+            5..37,
+            320..350,
+            500..520,
+            830..860,
+            993..1000,
+        ] {
+            let out = read_decrypted_range(&map, &bytes, range.clone());
+            assert_eq!(
+                out,
+                plain[range.start as usize..range.end as usize],
+                "range {range:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn rar4_hp_sifreli_sette_parolasiz_ve_yanlis_parola() {
+        let plain: Vec<u8> = (0..100u32).map(|i| i as u8).collect();
+        let fixture = build_rar4_hp_fixture("rar4sifre", &plain, &[]);
+        let bytes = concat(&fixture.volumes);
+        assert!(matches!(
+            build_fragment_map(
+                &mut Cursor::new(bytes.clone()),
+                &layout(&fixture.volumes),
+                None
+            ),
+            Err(RarError::Encrypted)
+        ));
+        assert!(matches!(
+            build_fragment_map(
+                &mut Cursor::new(bytes),
+                &layout(&fixture.volumes),
+                Some("yanlis-parola")
+            ),
+            Err(RarError::WrongPassword)
+        ));
+    }
+
+    #[test]
+    fn rar4_veri_sifreli_acik_baslikli_set_cozulur() {
+        let plain: Vec<u8> = (0..300u32).map(|i| (i % 251) as u8).collect();
+        let fixture = build_rar4_data_only_fixture("rar4veri", &plain, 173);
+        let bytes = concat(&fixture.volumes);
+        let map = build_fragment_map(
+            &mut Cursor::new(bytes.clone()),
+            &layout(&fixture.volumes),
+            Some(&fixture.password),
+        )
+        .unwrap();
+        assert_eq!(map.filename, "film.mkv");
+        assert_eq!(map.total_len, plain.len() as u64);
+        assert_eq!(map.fragments.len(), 2);
+        for range in [0..plain.len() as u64, 160..190, 7..23, 295..300] {
+            let out = read_decrypted_range(&map, &bytes, range.clone());
+            assert_eq!(out, plain[range.start as usize..range.end as usize]);
+        }
+        assert!(matches!(
+            build_fragment_map(&mut Cursor::new(bytes), &layout(&fixture.volumes), None),
+            Err(RarError::Encrypted)
+        ));
+    }
+
+    #[test]
+    fn gercek_rar4_sifreli_fixture_basligi_cozulur() {
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../vendor/unrar-rs/data/crypted.rar"
+        ))
+        .unwrap();
+        let len = bytes.len() as u64;
+        let mut kdf_cache = KdfCache::new();
+        let mut kdf3_cache = Kdf3Cache::new();
+        let entries = parse_volume(
+            &mut Cursor::new(bytes),
+            0,
+            len,
+            None,
+            &mut kdf_cache,
+            &mut kdf3_cache,
+        )
+        .unwrap();
+        assert_eq!(entries.len(), 1);
+        let entry = &entries[0];
+        assert_eq!(entry.name, ".gitignore");
+        assert_eq!(entry.unpacked_size, 18);
+        assert_eq!(entry.data_size, 32);
+        assert!(!entry.store);
+        assert_eq!(
+            entry.rar4_crypt,
+            Some(Rar4FileCrypt {
+                salt: Some([0x89, 0x04, 0xba, 0x8c, 0x93, 0x06, 0x43, 0x22])
+            })
+        );
     }
 
     #[test]
@@ -2602,21 +3083,33 @@ mod tests {
         }
     }
 
+    fn read_logical_cipher(map: &FragmentMap, set_bytes: &[u8], range: Range<u64>) -> Vec<u8> {
+        let mut out = Vec::new();
+        for slice in map.cipher_slices(range) {
+            out.extend_from_slice(&set_bytes[slice.start as usize..slice.end as usize]);
+        }
+        out
+    }
+
     /// Sanal set baytları üzerinden çözülmüş aralığı okur (NNTP'siz test
     /// akışı; gerçek akışta `RarEntrySource::write_encrypted_range` aynı
     /// pencereleri `NntpVolumeSet`ten okur).
     fn read_decrypted_range(map: &FragmentMap, set_bytes: &[u8], range: Range<u64>) -> Vec<u8> {
         let mut out = Vec::new();
         for window in map.cipher_windows(range) {
+            let crypt = map.crypt.as_ref().unwrap();
             let iv: [u8; 16] = match window.iv {
-                None => map.crypt.as_ref().unwrap().initv,
-                Some(iv_range) => set_bytes[iv_range.start as usize..iv_range.end as usize]
+                None => crypt.initv,
+                Some(iv_range) => read_logical_cipher(map, set_bytes, iv_range)
                     .try_into()
                     .unwrap(),
             };
-            let mut buffer =
-                set_bytes[window.data.start as usize..window.data.end as usize].to_vec();
-            assert!(rarcrypt::decrypt_cbc(&map.crypt.as_ref().unwrap().key, &iv, &mut buffer));
+            let mut buffer = read_logical_cipher(map, set_bytes, window.data);
+            assert!(rarcrypt::decrypt_cbc(
+                &crypt.key[..crypt.key_len],
+                &iv,
+                &mut buffer
+            ));
             out.extend_from_slice(
                 &buffer[window.skip as usize..(window.skip + window.take) as usize],
             );
