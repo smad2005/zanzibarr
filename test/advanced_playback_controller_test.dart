@@ -1119,26 +1119,29 @@ void main() {
     });
   });
 
-  test('DV çıkışı PQ veya HLG ise active sayılmaz ve filtre kapanır', () async {
+  test('DV çıkışı PQ veya HLG ise active sayılmaz ve filtre kapanır', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final backend = _FakeBackend()
-      ..readbackOverrides['video-params/pixelformat'] = 'p010'
-      ..readbackOverrides['video-out-params/pixelformat'] = 'yuv420p'
-      ..readbackOverrides['video-out-params/w'] = '3840'
-      ..readbackOverrides['video-out-params/h'] = '2160'
-      ..readbackOverrides['video-out-params/gamma'] = 'pq';
-    final controller = AdvancedPlaybackController(backend)
-      ..dvWatchWindow = const Duration(milliseconds: 20)
-      ..dvFailureSettleWindow = const Duration(milliseconds: 5);
+    fakeAsync((async) {
+      final backend = _FakeBackend()
+        ..readbackOverrides['video-params/pixelformat'] = 'p010'
+        ..readbackOverrides['video-out-params/pixelformat'] = 'yuv420p'
+        ..readbackOverrides['video-out-params/w'] = '3840'
+        ..readbackOverrides['video-out-params/h'] = '2160'
+        ..readbackOverrides['video-out-params/gamma'] = 'pq';
+      final controller = AdvancedPlaybackController(backend)
+        ..dvWatchWindow = const Duration(milliseconds: 20)
+        ..dvFailureSettleWindow = const Duration(milliseconds: 5);
 
-    await controller.setDolbyVisionReshaping(true);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+      controller.setDolbyVisionReshaping(true);
+      async.flushMicrotasks();
+      async.elapse(const Duration(milliseconds: 50));
 
-    expect(controller.dvReshapeStatus, DvReshapeStatus.failed);
-    expect(controller.dolbyVisionReshaping, isFalse);
-    expect(backend.properties['vf'], '');
-    expect(backend.properties['hwdec'], 'auto');
+      expect(controller.dvReshapeStatus, DvReshapeStatus.failed);
+      expect(controller.dolbyVisionReshaping, isFalse);
+      expect(backend.properties['vf'], '');
+      expect(backend.properties['hwdec'], 'auto');
+    });
   });
 
   test('eski DV doğrulaması disable sonrasında active yazamaz', () async {
