@@ -1,7 +1,7 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 
 import '../l10n/app_localizations.dart';
@@ -980,30 +980,6 @@ class _BottomControls extends StatelessWidget {
                             ),
                           ),
                         ),
-                        // Gelişmiş ayarlar menüsünün tek giriş noktası;
-                        // dar ekranlarda bile gizlenmez (mobil/TV erişimi).
-                        // Ses kaydırıcısından önce tutulur ki D-pad ile
-                        // doğrudan erişilebilsin.
-                        Builder(
-                          builder: (buttonContext) => _CompactIconButton(
-                            icon: Icons.tune_rounded,
-                            tooltip: l10n.advancedSettings,
-                            onPressed: () {
-                              if (onOpenTuning case final openTuning?) {
-                                openTuning();
-                                return;
-                              }
-                              final box = buttonContext.findRenderObject();
-                              if (box is RenderBox && box.hasSize) {
-                                onShowAdvancedSettings(
-                                  box.localToGlobal(
-                                    box.size.topRight(Offset.zero),
-                                  ),
-                                );
-                              }
-                            },
-                          ),
-                        ),
                         if (whenLandscape) ...[
                           if (hasMultipleEpisodes && onEpisodeSwitch != null)
                             _CompactIconButton(
@@ -1043,6 +1019,28 @@ class _BottomControls extends StatelessWidget {
                           onSelected: onSubtitleSelected,
                           onLoadExternal: onLoadExternalSubtitle,
                         ),
+                        // Gelişmiş ayarlar menüsünün tek giriş noktası;
+                        // dar ekranlarda bile gizlenmez (mobil/TV erişimi).
+                        Builder(
+                          builder: (buttonContext) => _CompactIconButton(
+                            icon: Icons.tune_rounded,
+                            tooltip: l10n.advancedSettings,
+                            onPressed: () {
+                              if (onOpenTuning case final openTuning?) {
+                                openTuning();
+                                return;
+                              }
+                              final box = buttonContext.findRenderObject();
+                              if (box is RenderBox && box.hasSize) {
+                                onShowAdvancedSettings(
+                                  box.localToGlobal(
+                                    box.size.topRight(Offset.zero),
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                        ),
                       ],
                     );
                   },
@@ -1057,7 +1055,7 @@ class _BottomControls extends StatelessWidget {
 }
 
 /// Ses düzeyi kontrolü: sessize alma düğmesi + kompakt kaydırıcı.
-class _VolumeControl extends StatelessWidget {
+class _VolumeControl extends StatefulWidget {
   const _VolumeControl({
     required this.volume,
     required this.onToggleMute,
@@ -1069,21 +1067,50 @@ class _VolumeControl extends StatelessWidget {
   final ValueChanged<double> onChanged;
 
   @override
+  State<_VolumeControl> createState() => _VolumeControlState();
+}
+
+class _VolumeControlState extends State<_VolumeControl> {
+  late final FocusNode _sliderFocusNode = FocusNode(onKeyEvent: _onSliderKey);
+
+  @override
+  void dispose() {
+    _sliderFocusNode.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _onSliderKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final atMin = widget.volume <= 0.5;
+    final atMax = widget.volume >= 99.5;
+    final traverseRight = key == LogicalKeyboardKey.arrowRight && atMax;
+    final traverseLeft = key == LogicalKeyboardKey.arrowLeft && atMin;
+    if (!traverseRight && !traverseLeft) return KeyEventResult.ignored;
+    final moved = node.focusInDirection(
+      traverseRight ? TraversalDirection.right : TraversalDirection.left,
+    );
+    return moved ? KeyEventResult.handled : KeyEventResult.ignored;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final muted = volume <= 0.5;
+    final muted = widget.volume <= 0.5;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         _CompactIconButton(
           icon: muted
               ? Icons.volume_off_rounded
-              : volume < 50
+              : widget.volume < 50
               ? Icons.volume_down_rounded
               : Icons.volume_up_rounded,
           tooltip: muted
               ? AppLocalizations.of(context).unmuteTooltip
               : AppLocalizations.of(context).muteTooltip,
-          onPressed: onToggleMute,
+          onPressed: widget.onToggleMute,
         ),
         SizedBox(
           width: 76,
@@ -1100,8 +1127,9 @@ class _VolumeControl extends StatelessWidget {
             ),
             child: TvDpadSliderScope(
               child: Slider(
-                value: (volume / 100).clamp(0.0, 1.0),
-                onChanged: (value) => onChanged(value * 100),
+                focusNode: _sliderFocusNode,
+                value: (widget.volume / 100).clamp(0.0, 1.0),
+                onChanged: (value) => widget.onChanged(value * 100),
               ),
             ),
           ),
