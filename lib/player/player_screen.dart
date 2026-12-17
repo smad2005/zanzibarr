@@ -37,6 +37,7 @@ import 'player_keyboard_controls.dart';
 import 'smart_canvas.dart';
 import 'smart_canvas_overlay.dart';
 import 'subtitle_controls_overlay.dart';
+import 'subtitle_download.dart';
 import 'subtitle_fonts.dart';
 import 'subtitle_search_dialog.dart';
 
@@ -328,6 +329,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   String? _queuedSubtitleFont;
   bool _subtitleUpdateRunning = false;
   Future<void>? _subtitleDrainFuture;
+  bool _subtitleDownloading = false;
+  final Set<String> _externalSubtitlePaths = <String>{};
 
   // İzleme geçmişi: konum 5 sn'de bir ve kapanışta depoya yazılır.
   Timer? _historySaveTimer;
@@ -786,6 +789,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       // mpv altyazıyı reddederse (bozuk dosya vb.) akış düşürülmez.
       return;
     }
+    _externalSubtitlePaths.add(path);
     if (!persist || !mounted) return;
     final entryName = _info?.filename;
     if (entryName == null || entryName.isEmpty) return;
@@ -2011,8 +2015,51 @@ class _PlayerScreenState extends State<PlayerScreen>
       await _player.setSubtitleTrack(
         SubtitleTrack.uri(path, title: file.name),
       );
+      _externalSubtitlePaths.add(path);
     } catch (error) {
       _showControlError(error);
+    }
+  }
+
+  Future<void> _downloadAllSubtitles() async {
+    if (_subtitleDownloading) return;
+    final info = _info;
+    if (info == null) return;
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _subtitleDownloading = true);
+    try {
+      final tracks = <SubtitleTrack>[
+        ..._tracks.subtitle.where((track) => track.uri),
+        for (final path in _externalSubtitlePaths)
+          if (!_tracks.subtitle.any((track) => track.uri && track.id == path))
+            SubtitleTrack.uri(path),
+      ];
+      final external = await SubtitleZipSaver.readExternalTracks(tracks);
+      final archive = await downloadStreamSubtitlesZip(
+        sessionId: info.sessionId,
+        external_: external,
+      );
+      final target = await SubtitleZipSaver.saveZip(
+        archive.zipBytes,
+        suggestedName: SubtitleZipSaver.suggestedName(info.filename),
+      );
+      if (target == null || !mounted) return;
+      final warning = archive.warning;
+      final message = warning == null || warning.isEmpty
+          ? l10n.subtitleDownloadAllSaved(target)
+          : l10n.subtitleDownloadAllPartial(target, warning);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
+    } catch (error) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(l10n.subtitleDownloadAllFailed('$error'))),
+        );
+    } finally {
+      if (mounted) setState(() => _subtitleDownloading = false);
     }
   }
 
@@ -4074,6 +4121,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                 onLoadExternalAudio: () => unawaited(_loadExternalAudio()),
                 onLoadExternalSubtitle: () =>
                     unawaited(_loadExternalSubtitle()),
+                onDownloadAllSubtitles: () =>
+                    unawaited(_downloadAllSubtitles()),
                 onShowAdvancedSettings: (position) =>
                     unawaited(_showAdvancedSettings(position)),
                 // TV/mobile users should not have to traverse the long
@@ -4130,6 +4179,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         onFontChanged: _queueSubtitleFont,
         onTrackSelected: (track) => unawaited(_selectSubtitle(track)),
         onSearchSubtitles: () => unawaited(_openSubtitleSearch()),
+        onDownloadAllSubtitles: () => unawaited(_downloadAllSubtitles()),
         onClose: _toggleSubtitleControls,
       );
     }

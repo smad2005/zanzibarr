@@ -125,6 +125,26 @@
   "muteTooltip": "Mute",
   "unmuteTooltip": "Unmute",
   "loadFromFile": "Load from file…",
+  "subtitleDownloadAll": "Download all subtitles (.zip)",
+  "subtitleDownloadAllSaved": "Subtitles saved to {path}",
+  "@subtitleDownloadAllSaved": {
+    "placeholders": {
+      "path": { "type": "String" }
+    }
+  },
+  "subtitleDownloadAllPartial": "Subtitles saved to {path} with warnings: {warning}",
+  "@subtitleDownloadAllPartial": {
+    "placeholders": {
+      "path": { "type": "String" },
+      "warning": { "type": "String" }
+    }
+  },
+  "subtitleDownloadAllFailed": "Could not download subtitles: {error}",
+  "@subtitleDownloadAllFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
   "auto": "Auto",
   "off": "Off",
   "subtitleDecreaseTooltip": "Decrease subtitle size",

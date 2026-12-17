@@ -73,6 +73,7 @@ class GyuniPlayerChrome extends StatelessWidget {
     this.engineBadge,
     this.onLoadExternalAudio,
     this.onLoadExternalSubtitle,
+    this.onDownloadAllSubtitles,
     this.playButtonFocusNode,
     this.onEpisodeSwitch,
     this.hasMultipleEpisodes = false,
@@ -155,6 +156,7 @@ class GyuniPlayerChrome extends StatelessWidget {
   /// null bırakılırsa ilgili menüde yükleme girişi gösterilmez.
   final VoidCallback? onLoadExternalAudio;
   final VoidCallback? onLoadExternalSubtitle;
+  final VoidCallback? onDownloadAllSubtitles;
 
   /// TV kumandasında OK ile kontroller açıldığında odak verilen
   /// oynat/duraklat düğmesinin düğümü; null bırakılırsa odak yönetimi
@@ -289,6 +291,7 @@ class GyuniPlayerChrome extends StatelessWidget {
                           onAudioSelected: onAudioSelected,
                           onLoadExternalAudio: onLoadExternalAudio,
                           onLoadExternalSubtitle: onLoadExternalSubtitle,
+                          onDownloadAllSubtitles: onDownloadAllSubtitles,
                           onShowAdvancedSettings: onShowAdvancedSettings,
                           onOpenTuning: onOpenTuning,
                           onEpisodeSwitch: onEpisodeSwitch,
@@ -697,6 +700,7 @@ class _BottomControls extends StatelessWidget {
     required this.onChapterTap,
     this.onLoadExternalAudio,
     this.onLoadExternalSubtitle,
+    this.onDownloadAllSubtitles,
     this.playButtonFocusNode,
     this.onEpisodeSwitch,
     this.hasMultipleEpisodes = false,
@@ -731,6 +735,7 @@ class _BottomControls extends StatelessWidget {
   final ValueChanged<Offset> onShowAdvancedSettings;
   final VoidCallback? onLoadExternalAudio;
   final VoidCallback? onLoadExternalSubtitle;
+  final VoidCallback? onDownloadAllSubtitles;
   final FocusNode? playButtonFocusNode;
   final VoidCallback? onEpisodeSwitch;
   final bool hasMultipleEpisodes;
@@ -1018,6 +1023,7 @@ class _BottomControls extends StatelessWidget {
                           ),
                           onSelected: onSubtitleSelected,
                           onLoadExternal: onLoadExternalSubtitle,
+                          onDownloadAll: onDownloadAllSubtitles,
                         ),
                         // Gelişmiş ayarlar menüsünün tek giriş noktası;
                         // dar ekranlarda bile gizlenmez (mobil/TV erişimi).
@@ -1405,6 +1411,7 @@ class _TrackMenu<T> extends StatelessWidget {
     required this.label,
     required this.onSelected,
     this.onLoadExternal,
+    this.onDownloadAll,
   });
 
   final String tooltip;
@@ -1419,14 +1426,38 @@ class _TrackMenu<T> extends StatelessWidget {
   /// kapandıktan sonra bu callback çağrılır.
   final VoidCallback? onLoadExternal;
 
+  final VoidCallback? onDownloadAll;
+
   @override
   Widget build(BuildContext context) {
     final loadExternal = onLoadExternal;
+    final downloadAll = onDownloadAll;
     return PopupMenuButton<T>(
       tooltip: tooltip,
       color: const Color(0xF2242427),
       onSelected: onSelected,
       itemBuilder: (context) => [
+        if (downloadAll != null) ...[
+          PopupMenuItem<T>(
+            value: null,
+            onTap: () => WidgetsBinding.instance.addPostFrameCallback(
+              (_) => downloadAll(),
+            ),
+            child: Row(
+              children: [
+                const SizedBox(
+                  width: 20,
+                  child: Icon(Icons.file_download_rounded, size: 16),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(AppLocalizations.of(context).subtitleDownloadAll),
+                ),
+              ],
+            ),
+          ),
+          const PopupMenuDivider(),
+        ],
         // Yükleme girişi listenin BAŞINDA durur: popup menüler seçili öğeyi
         // düğmeyle hizalar; sonda kalan bir öğe (özelikle alttaki kontrol
         // çubuğunda) ekran dışına taşabilir.

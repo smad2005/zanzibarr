@@ -38,7 +38,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 137127255;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 809465750;
 
 // Section: executor
 
@@ -364,6 +364,48 @@ fn wire__crate__api__subtitles__download_opensubtitles_impl(
                     )?;
                     Ok(output_ok)
                 })())
+            }
+        },
+    )
+}
+fn wire__crate__api__streaming__download_stream_subtitles_zip_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "download_stream_subtitles_zip",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_session_id = <u64>::sse_decode(&mut deserializer);
+            let api_external =
+                <Vec<crate::api::streaming::ExternalSubtitleFile>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::streaming::download_stream_subtitles_zip(
+                            api_session_id,
+                            api_external,
+                        )
+                        .await?;
+                        Ok(output_ok)
+                    })()
+                    .await,
+                )
             }
         },
     )
@@ -956,6 +998,18 @@ impl SseDecode for crate::api::easynews::EasynewsConfigDto {
     }
 }
 
+impl SseDecode for crate::api::streaming::ExternalSubtitleFile {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_bytes = <Vec<u8>>::sse_decode(deserializer);
+        return crate::api::streaming::ExternalSubtitleFile {
+            name: var_name,
+            bytes: var_bytes,
+        };
+    }
+}
+
 impl SseDecode for i64 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1000,6 +1054,20 @@ impl SseDecode for Vec<String> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<String>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::streaming::ExternalSubtitleFile> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::streaming::ExternalSubtitleFile>::sse_decode(
+                deserializer,
+            ));
         }
         return ans_;
     }
@@ -1344,6 +1412,20 @@ impl SseDecode for crate::api::streaming::StreamInfo {
     }
 }
 
+impl SseDecode for crate::api::streaming::SubtitleArchiveDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_zipBytes = <Vec<u8>>::sse_decode(deserializer);
+        let mut var_names = <Vec<String>>::sse_decode(deserializer);
+        let mut var_warning = <Option<String>>::sse_decode(deserializer);
+        return crate::api::streaming::SubtitleArchiveDto {
+            zip_bytes: var_zipBytes,
+            names: var_names,
+            warning: var_warning,
+        };
+    }
+}
+
 impl SseDecode for crate::api::subtitles::SubtitleDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1428,41 +1510,47 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        10 => wire__crate__api__easynews__easynews_download_nzb_impl(
+        10 => wire__crate__api__streaming__download_stream_subtitles_zip_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        12 => wire__crate__api__simple__fetch_text_impl(port, ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__streaming__list_archive_entries_impl(
+        11 => wire__crate__api__easynews__easynews_download_nzb_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        16 => wire__crate__api__streaming__list_playable_entries_impl(
+        13 => wire__crate__api__simple__fetch_text_impl(port, ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__streaming__list_archive_entries_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        17 => wire__crate__api__search__newznab_check_caps_impl(port, ptr, rust_vec_len, data_len),
-        18 => {
+        17 => wire__crate__api__streaming__list_playable_entries_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        18 => wire__crate__api__search__newznab_check_caps_impl(port, ptr, rust_vec_len, data_len),
+        19 => {
             wire__crate__api__search__newznab_download_nzb_impl(port, ptr, rust_vec_len, data_len)
         }
-        19 => wire__crate__api__search__newznab_search_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__repair__repair_progress_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__subtitles__search_opensubtitles_impl(
+        20 => wire__crate__api__search__newznab_search_impl(port, ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__repair__repair_progress_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__subtitles__search_opensubtitles_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        22 => wire__crate__api__search__search_sources_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__streaming__start_stream_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__streaming__stop_stream_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__search__search_sources_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__streaming__start_stream_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__streaming__stop_stream_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1476,8 +1564,8 @@ fn pde_ffi_dispatcher_sync_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
         7 => wire__crate__api__simple__configure_doh_impl(ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__simple__engine_info_impl(ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__simple__engine_info_impl(ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1503,6 +1591,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::easynews::EasynewsConfigDto>
     for crate::api::easynews::EasynewsConfigDto
 {
     fn into_into_dart(self) -> crate::api::easynews::EasynewsConfigDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::streaming::ExternalSubtitleFile {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.name.into_into_dart().into_dart(),
+            self.bytes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::streaming::ExternalSubtitleFile
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::streaming::ExternalSubtitleFile>
+    for crate::api::streaming::ExternalSubtitleFile
+{
+    fn into_into_dart(self) -> crate::api::streaming::ExternalSubtitleFile {
         self
     }
 }
@@ -1781,6 +1890,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::streaming::StreamInfo>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::streaming::SubtitleArchiveDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.zip_bytes.into_into_dart().into_dart(),
+            self.names.into_into_dart().into_dart(),
+            self.warning.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::streaming::SubtitleArchiveDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::streaming::SubtitleArchiveDto>
+    for crate::api::streaming::SubtitleArchiveDto
+{
+    fn into_into_dart(self) -> crate::api::streaming::SubtitleArchiveDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::subtitles::SubtitleDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -1830,6 +1961,14 @@ impl SseEncode for crate::api::easynews::EasynewsConfigDto {
     }
 }
 
+impl SseEncode for crate::api::streaming::ExternalSubtitleFile {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.name, serializer);
+        <Vec<u8>>::sse_encode(self.bytes, serializer);
+    }
+}
+
 impl SseEncode for i64 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1862,6 +2001,16 @@ impl SseEncode for Vec<String> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <String>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::streaming::ExternalSubtitleFile> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::streaming::ExternalSubtitleFile>::sse_encode(item, serializer);
         }
     }
 }
@@ -2095,6 +2244,15 @@ impl SseEncode for crate::api::streaming::StreamInfo {
         <String>::sse_encode(self.filename, serializer);
         <u32>::sse_encode(self.segment_count, serializer);
         <bool>::sse_encode(self.compressed, serializer);
+    }
+}
+
+impl SseEncode for crate::api::streaming::SubtitleArchiveDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<u8>>::sse_encode(self.zip_bytes, serializer);
+        <Vec<String>>::sse_encode(self.names, serializer);
+        <Option<String>>::sse_encode(self.warning, serializer);
     }
 }
 

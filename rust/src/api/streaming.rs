@@ -8,9 +8,13 @@
 //! Kimlik bilgileri yalnızca çağrı parametresi olarak gelir; Rust bunları
 //! diske yazmaz, loglamaz.
 
+use std::future::Future;
 use std::io::Read;
+use std::ops::Range;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 
 use once_cell::sync::Lazy;
 use tokio::runtime::Runtime;
@@ -18,6 +22,7 @@ use tokio::sync::{oneshot, watch};
 use tokio::task::JoinHandle;
 
 use crate::engine::archive::{sniff_archive_kind, ArchiveKind, ArchiveMember};
+use crate::engine::mkv_subtitles::{self, RangeReader};
 use crate::engine::nntp::{NntpPool, ProviderConfig, TlsNntpConnector};
 use crate::engine::nntp_source::{
     read_body_with_timeout, NntpByteSource, BODY_READ_TIMEOUT, DEFAULT_PREFETCH_DEPTH,
@@ -38,11 +43,14 @@ pub(crate) static RUNTIME: Lazy<Runtime> =
 /// kaydedilmeden bırakılırsa taşıdığı NNTP havuzu ve boşta TLS bağlantıları
 /// sonsuza dek açık kalır. Aktif görevi kimliğiyle saklayarak hem yeni stream
 /// öncesinde hem de Flutter ekranı kapanırken deterministik olarak durdururuz.
+type SourceSlot = Arc<Mutex<Option<Arc<StreamSource>>>>;
+
 struct ActiveStream {
     session_id: u64,
     cancel: watch::Sender<bool>,
     task: JoinHandle<()>,
     ready: Option<oneshot::Receiver<Result<StreamInfo, String>>>,
+    source: SourceSlot,
 }
 
 static ACTIVE_STREAM: Lazy<Mutex<Option<ActiveStream>>> = Lazy::new(|| Mutex::new(None));
@@ -105,6 +113,17 @@ pub struct PlayableEntryDto {
     /// Parça sayısı: doğrudan videoda 1, setlerde cilt sayısı.
     pub part_count: u32,
     pub delivery: String,
+}
+
+pub struct ExternalSubtitleFile {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
+pub struct SubtitleArchiveDto {
+    pub zip_bytes: Vec<u8>,
+    pub names: Vec<String>,
+    pub warning: Option<String>,
 }
 
 #[cfg(test)]
@@ -770,15 +789,28 @@ async fn load_stream_selection(
     }
 }
 
-async fn run_stream_session(
+struct StreamSessionInput {
     session_id: u64,
     config: ProviderConfigDto,
     nzb_path: String,
     entry_key: Option<String>,
     cancellation: watch::Receiver<bool>,
     ready: oneshot::Sender<Result<StreamInfo, String>>,
+}
+
+async fn run_stream_session(
+    input: StreamSessionInput,
+    source_slot: SourceSlot,
     previous: Option<ActiveStream>,
 ) {
+    let StreamSessionInput {
+        session_id,
+        config,
+        nzb_path,
+        entry_key,
+        cancellation,
+        ready,
+    } = input;
     // Oturumlar zincir halinde kapanır: yeni ağ işi, önceki server ve onun tüm
     // HTTP/NNTP görevleri gerçekten düştükten sonra başlayabilir.
     if let Some(previous) = previous {
@@ -881,11 +913,13 @@ async fn run_stream_session(
         compressed,
     };
 
+    let source = Arc::new(source);
+    *source_slot.lock().expect("stream source kilidi") = Some(Arc::clone(&source));
     if ready.send(Ok(info)).is_err() {
+        *source_slot.lock().expect("stream source kilidi") = None;
         return;
     }
 
-    let source = Arc::new(source);
     match lan_listener {
         Some(lan) => {
             let prefix: Arc<str> = Arc::from(format!("/cast/{cast_token}/"));
@@ -914,6 +948,7 @@ async fn run_stream_session(
             .await;
         }
     }
+    *source_slot.lock().expect("stream source kilidi") = None;
 }
 
 /// Cast oturumu için 128-bit rastgele yol token'ı (hex). LAN tehdit modeli
@@ -1353,6 +1388,102 @@ pub async fn list_archive_entries(
         .map_err(|error| format!("archive listing task failed to complete: {error}"))?
 }
 
+struct VecSink(Vec<u8>);
+
+impl tokio::io::AsyncWrite for VecSink {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        _cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        self.0.extend_from_slice(buf);
+        Poll::Ready(Ok(buf.len()))
+    }
+
+    fn poll_flush(
+        self: Pin<&mut Self>,
+        _cx: &mut Context<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(
+        self: Pin<&mut Self>,
+        _cx: &mut Context<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+struct StreamRangeReader(Arc<StreamSource>);
+
+#[flutter_rust_bridge::frb(ignore)]
+impl RangeReader for StreamRangeReader {
+    fn total_len(&self) -> u64 {
+        self.0.total_len()
+    }
+
+    fn read_range<'a>(
+        &'a self,
+        range: Range<u64>,
+    ) -> Pin<Box<dyn Future<Output = std::io::Result<Vec<u8>>> + Send + 'a>> {
+        Box::pin(async move {
+            let total = self.0.total_len();
+            let start = range.start.min(total);
+            let end = range.end.min(total);
+            if start >= end {
+                return Ok(Vec::new());
+            }
+            let mut sink = VecSink(Vec::new());
+            self.0.write_range(start..end, &mut sink).await?;
+            Ok(sink.0)
+        })
+    }
+}
+
+fn active_stream_source(session_id: u64) -> Result<Arc<StreamSource>, String> {
+    let slot = {
+        let active = ACTIVE_STREAM.lock().expect("aktif stream kilidi");
+        let stream = active
+            .as_ref()
+            .filter(|stream| stream.session_id == session_id)
+            .ok_or_else(|| "stream session is no longer active".to_string())?;
+        Arc::clone(&stream.source)
+    };
+    let source = slot
+        .lock()
+        .expect("stream source kilidi")
+        .clone();
+    source.ok_or_else(|| "stream source is not ready".to_string())
+}
+
+pub async fn download_stream_subtitles_zip(
+    session_id: u64,
+    external: Vec<ExternalSubtitleFile>,
+) -> Result<SubtitleArchiveDto, String> {
+    RUNTIME
+        .spawn(async move {
+            let source = active_stream_source(session_id)?;
+            let base_filename = nzb::basename(source.filename()).to_string();
+            let reader = Arc::new(StreamRangeReader(source));
+            let extraction =
+                mkv_subtitles::extract_subtitles(reader, &base_filename).await?;
+            let external_files = external
+                .into_iter()
+                .map(|file| (file.name, file.bytes))
+                .collect();
+            let archive =
+                mkv_subtitles::build_subtitle_archive(extraction, external_files)?;
+            Ok(SubtitleArchiveDto {
+                zip_bytes: archive.zip_bytes,
+                names: archive.names,
+                warning: archive.warning,
+            })
+        })
+        .await
+        .map_err(|error| format!("subtitle download task failed to complete: {error}"))?
+}
+
 /// NZB'yi doğrular, iptal edilebilir bir hazırlama oturumu başlatır ve session
 /// kimliğini hemen döndürür. Ağ/bootstrap sonucu [`await_stream`] ile alınır;
 /// bu ayrım Flutter'ın uzun hazırlığı daha sonuç gelmeden durdurabilmesini
@@ -1371,13 +1502,17 @@ pub fn begin_stream(config: ProviderConfigDto, nzb_path: String, entry_key: Opti
     // ağ I/O'su sırasında hiçbir std::sync::Mutex tutulmaz.
     let mut active = ACTIVE_STREAM.lock().expect("aktif stream kilidi");
     let previous = active.take();
+    let source_slot: SourceSlot = Arc::new(Mutex::new(None));
     let task = RUNTIME.spawn(run_stream_session(
-        session_id,
-        config,
-        nzb_path,
-        entry_key,
-        cancellation,
-        ready,
+        StreamSessionInput {
+            session_id,
+            config,
+            nzb_path,
+            entry_key,
+            cancellation,
+            ready,
+        },
+        Arc::clone(&source_slot),
         previous,
     ));
     *active = Some(ActiveStream {
@@ -1385,6 +1520,7 @@ pub fn begin_stream(config: ProviderConfigDto, nzb_path: String, entry_key: Opti
         cancel,
         task,
         ready: Some(ready_result),
+        source: source_slot,
     });
     drop(active);
 
@@ -1564,6 +1700,7 @@ mod tests {
             cancel,
             task,
             ready: None,
+            source: Arc::new(Mutex::new(None)),
         });
 
         assert!(!cancel_active_stream(41));

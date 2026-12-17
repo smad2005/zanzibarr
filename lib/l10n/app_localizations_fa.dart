@@ -270,6 +270,24 @@ class AppLocalizationsFa extends AppLocalizations {
   String get loadFromFile => 'بارگذاری از فایل…';
 
   @override
+  String get subtitleDownloadAll => 'Download all subtitles (.zip)';
+
+  @override
+  String subtitleDownloadAllSaved(String path) {
+    return 'Subtitles saved to $path';
+  }
+
+  @override
+  String subtitleDownloadAllPartial(String path, String warning) {
+    return 'Subtitles saved to $path with warnings: $warning';
+  }
+
+  @override
+  String subtitleDownloadAllFailed(String error) {
+    return 'Could not download subtitles: $error';
+  }
+
+  @override
   String get auto => 'خودکار';
 
   @override

@@ -60,6 +60,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EasynewsConfigDto dco_decode_easynews_config_dto(dynamic raw);
 
   @protected
+  ExternalSubtitleFile dco_decode_external_subtitle_file(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
@@ -70,6 +73,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
+  List<ExternalSubtitleFile> dco_decode_list_external_subtitle_file(
+    dynamic raw,
+  );
 
   @protected
   List<IndexerConfigDto> dco_decode_list_indexer_config_dto(dynamic raw);
@@ -139,6 +147,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StreamInfo dco_decode_stream_info(dynamic raw);
 
   @protected
+  SubtitleArchiveDto dco_decode_subtitle_archive_dto(dynamic raw);
+
+  @protected
   SubtitleDto dco_decode_subtitle_dto(dynamic raw);
 
   @protected
@@ -202,6 +213,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ExternalSubtitleFile sse_decode_external_subtitle_file(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
@@ -212,6 +228,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<ExternalSubtitleFile> sse_decode_list_external_subtitle_file(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<IndexerConfigDto> sse_decode_list_indexer_config_dto(
@@ -295,6 +316,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StreamInfo sse_decode_stream_info(SseDeserializer deserializer);
 
   @protected
+  SubtitleArchiveDto sse_decode_subtitle_archive_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SubtitleDto sse_decode_subtitle_dto(SseDeserializer deserializer);
 
   @protected
@@ -370,6 +396,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_external_subtitle_file(
+    ExternalSubtitleFile self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
@@ -386,6 +418,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_external_subtitle_file(
+    List<ExternalSubtitleFile> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_indexer_config_dto(
@@ -491,6 +529,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_stream_info(StreamInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_subtitle_archive_dto(
+    SubtitleArchiveDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_subtitle_dto(SubtitleDto self, SseSerializer serializer);

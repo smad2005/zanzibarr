@@ -22,6 +22,7 @@ class SubtitleControlsOverlay extends StatefulWidget {
     required this.onTrackSelected,
     required this.onClose,
     this.onSearchSubtitles,
+    this.onDownloadAllSubtitles,
   });
 
   final double scale;
@@ -44,6 +45,8 @@ class SubtitleControlsOverlay extends StatefulWidget {
   /// OpenSubtitles altyazı aramasını açar; null ise düğme gösterilmez
   /// (ör. Ayarlar'da anahtar girilmemiş olabilir — oynatıcı kararı).
   final VoidCallback? onSearchSubtitles;
+
+  final VoidCallback? onDownloadAllSubtitles;
 
   @override
   State<SubtitleControlsOverlay> createState() =>
@@ -149,30 +152,56 @@ class _SubtitleControlsOverlayState extends State<SubtitleControlsOverlay> {
                         tooltip: l10n.subtitleTrack,
                         color: const Color(0xF2242427),
                         onSelected: widget.onTrackSelected,
-                        itemBuilder: (context) => widget.tracks
-                            .map(
-                              (track) => PopupMenuItem<SubtitleTrack>(
-                                value: track,
-                                child: Row(
-                                  children: [
-                                    SizedBox(
-                                      width: 20,
-                                      child: track.id == widget.selectedTrack.id
-                                          ? const Icon(Icons.check, size: 16)
-                                          : null,
+                        itemBuilder: (context) => [
+                          if (widget.onDownloadAllSubtitles
+                              case final downloadAll?) ...[
+                            PopupMenuItem<SubtitleTrack>(
+                              value: null,
+                              onTap: () => WidgetsBinding.instance
+                                  .addPostFrameCallback(
+                                    (_) => downloadAll(),
+                                  ),
+                              child: Row(
+                                children: [
+                                  const SizedBox(
+                                    width: 20,
+                                    child: Icon(
+                                      Icons.file_download_rounded,
+                                      size: 16,
                                     ),
-                                    Text(
-                                      _subtitleLabel(
-                                        track,
-                                        auto: l10n.auto,
-                                        off: l10n.off,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(l10n.subtitleDownloadAll),
+                                  ),
+                                ],
                               ),
-                            )
-                            .toList(growable: false),
+                            ),
+                            const PopupMenuDivider(),
+                          ],
+                          ...widget.tracks.map(
+                            (track) => PopupMenuItem<SubtitleTrack>(
+                              value: track,
+                              child: Row(
+                                children: [
+                                  SizedBox(
+                                    width: 20,
+                                    child: track.id == widget.selectedTrack.id
+                                        ? const Icon(Icons.check, size: 16)
+                                        : null,
+                                  ),
+                                  Text(
+                                    _subtitleLabel(
+                                      track,
+                                      auto: l10n.auto,
+                                      off: l10n.off,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                         child: const Padding(
                           padding: EdgeInsets.all(7),
                           child: Icon(

@@ -9,6 +9,7 @@ Widget buildOverlay({
   String font = 'sans',
   ValueChanged<String>? onFontChanged,
   VoidCallback? onSearchSubtitles,
+  VoidCallback? onDownloadAllSubtitles,
 }) {
   return Scaffold(
     body: SubtitleControlsOverlay(
@@ -26,6 +27,7 @@ Widget buildOverlay({
       onFontChanged: onFontChanged ?? (_) {},
       onTrackSelected: (_) {},
       onSearchSubtitles: onSearchSubtitles,
+      onDownloadAllSubtitles: onDownloadAllSubtitles,
       onClose: () {},
     ),
   );
@@ -95,5 +97,45 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(pressed, 1);
+  });
+
+  testWidgets('tüm altyazıları indir girişi menünün başında ve callback tetikler', (
+    tester,
+  ) async {
+    var downloads = 0;
+    await tester.pumpWithL10n(
+      buildOverlay(onDownloadAllSubtitles: () => downloads++),
+    );
+    await tester.tap(find.byTooltip('Altyazı izi'));
+    await tester.pumpAndSettle();
+
+    final item = find.widgetWithText(
+      PopupMenuItem<SubtitleTrack>,
+      'Tüm altyazıları indir (.zip)',
+    );
+    expect(item, findsOneWidget);
+    expect(
+      tester
+          .widgetList<PopupMenuItem<SubtitleTrack>>(
+            find.byType(PopupMenuItem<SubtitleTrack>),
+          )
+          .first,
+      same(tester.widget<PopupMenuItem<SubtitleTrack>>(item)),
+    );
+
+    tester.widget<PopupMenuItem<SubtitleTrack>>(item).onTap!();
+    Navigator.of(tester.element(item)).pop();
+    await tester.pumpAndSettle();
+    expect(downloads, 1);
+  });
+
+  testWidgets('tüm altyazıları indir callback yoksa gösterilmez', (
+    tester,
+  ) async {
+    await tester.pumpWithL10n(buildOverlay());
+    await tester.tap(find.byTooltip('Altyazı izi'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tüm altyazıları indir (.zip)'), findsNothing);
   });
 }

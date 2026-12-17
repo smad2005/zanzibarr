@@ -271,6 +271,24 @@ class AppLocalizationsTr extends AppLocalizations {
   String get loadFromFile => 'Dosyadan yükle…';
 
   @override
+  String get subtitleDownloadAll => 'Tüm altyazıları indir (.zip)';
+
+  @override
+  String subtitleDownloadAllSaved(String path) {
+    return 'Altyazılar $path konumuna kaydedildi';
+  }
+
+  @override
+  String subtitleDownloadAllPartial(String path, String warning) {
+    return 'Altyazılar $path konumuna uyarılarla kaydedildi: $warning';
+  }
+
+  @override
+  String subtitleDownloadAllFailed(String error) {
+    return 'Altyazılar indirilemedi: $error';
+  }
+
+  @override
   String get auto => 'Otomatik';
 
   @override
