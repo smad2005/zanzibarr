@@ -179,7 +179,7 @@ void main() {
           'RAR4 password protection is unsupported (outside RAR5 -hp scope)',
           l10n,
         ),
-        contains('legacy RAR4 (or older) format'),
+        contains('RAR archive is encrypted'),
       );
     });
 
