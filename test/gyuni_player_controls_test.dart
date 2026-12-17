@@ -354,6 +354,7 @@ void main() {
         playing: false,
         width: 1200,
         height: 800,
+        volume: 100,
         playButtonFocusNode: playFocus,
         onOpenTuning: () => tuningOpens++,
       ),
