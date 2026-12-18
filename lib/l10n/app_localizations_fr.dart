@@ -277,6 +277,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get subtitleDownloadAll => 'Download all subtitles (.zip)';
 
   @override
+  String get subtitleDownloading => 'Downloading subtitles…';
+
+  @override
   String subtitleDownloadAllSaved(String path) {
     return 'Subtitles saved to $path';
   }

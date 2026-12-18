@@ -55,6 +55,7 @@
   "unmuteTooltip": "Включить звук",
   "loadFromFile": "Загрузить из файла…",
   "subtitleDownloadAll": "Скачать все субтитры (.zip)",
+  "subtitleDownloading": "Скачивание субтитров…",
   "subtitleDownloadAllSaved": "Субтитры сохранены в {path}",
   "subtitleDownloadAllPartial": "Субтитры сохранены в {path} с предупреждениями: {warning}",
   "subtitleDownloadAllFailed": "Не удалось скачать субтитры: {error}",

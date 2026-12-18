@@ -23,6 +23,7 @@ class SubtitleControlsOverlay extends StatefulWidget {
     required this.onClose,
     this.onSearchSubtitles,
     this.onDownloadAllSubtitles,
+    this.subtitleDownloadProgress,
   });
 
   final double scale;
@@ -47,6 +48,7 @@ class SubtitleControlsOverlay extends StatefulWidget {
   final VoidCallback? onSearchSubtitles;
 
   final VoidCallback? onDownloadAllSubtitles;
+  final double? subtitleDownloadProgress;
 
   @override
   State<SubtitleControlsOverlay> createState() =>
@@ -97,6 +99,10 @@ class _SubtitleControlsOverlayState extends State<SubtitleControlsOverlay> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final downloadProgress = widget.subtitleDownloadProgress;
+    final downloadBusy = downloadProgress != null;
+    final downloadFraction = (downloadProgress ?? 0).clamp(0.0, 1.0);
+    final downloadPercent = (downloadFraction * 100).round();
     final vertical = ((_position.clamp(0, 100).toDouble() / 100) * 1.4 - 0.45)
         .clamp(-0.45, 0.95);
     return SafeArea(
@@ -157,22 +163,44 @@ class _SubtitleControlsOverlayState extends State<SubtitleControlsOverlay> {
                               case final downloadAll?) ...[
                             PopupMenuItem<SubtitleTrack>(
                               value: null,
-                              onTap: () => WidgetsBinding.instance
-                                  .addPostFrameCallback(
-                                    (_) => downloadAll(),
-                                  ),
+                              enabled: !downloadBusy,
+                              onTap: downloadBusy
+                                  ? null
+                                  : () => WidgetsBinding.instance
+                                        .addPostFrameCallback(
+                                          (_) => downloadAll(),
+                                        ),
                               child: Row(
                                 children: [
-                                  const SizedBox(
+                                  SizedBox(
                                     width: 20,
-                                    child: Icon(
-                                      Icons.file_download_rounded,
-                                      size: 16,
-                                    ),
+                                    child: downloadBusy
+                                        ? SizedBox.square(
+                                            dimension: 14,
+                                            child: CircularProgressIndicator(
+                                              value: downloadFraction,
+                                              strokeWidth: 2,
+                                              color: Colors.white70,
+                                              backgroundColor: Colors.white24,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.file_download_rounded,
+                                            size: 16,
+                                          ),
                                   ),
                                   const SizedBox(width: 6),
                                   Flexible(
-                                    child: Text(l10n.subtitleDownloadAll),
+                                    child: Text(
+                                      downloadBusy
+                                          ? '${l10n.subtitleDownloading} $downloadPercent%'
+                                          : l10n.subtitleDownloadAll,
+                                      style: TextStyle(
+                                        color: downloadBusy
+                                            ? Colors.white54
+                                            : null,
+                                      ),
+                                    ),
                                   ),
                                 ],
                               ),

@@ -55,6 +55,7 @@
   "unmuteTooltip": "Stummschaltung aufheben",
   "loadFromFile": "Aus Datei laden…",
   "subtitleDownloadAll": "Download all subtitles (.zip)",
+  "subtitleDownloading": "Downloading subtitles…",
   "subtitleDownloadAllSaved": "Subtitles saved to {path}",
   "subtitleDownloadAllPartial": "Subtitles saved to {path} with warnings: {warning}",
   "subtitleDownloadAllFailed": "Could not download subtitles: {error}",

@@ -74,6 +74,7 @@ class GyuniPlayerChrome extends StatelessWidget {
     this.onLoadExternalAudio,
     this.onLoadExternalSubtitle,
     this.onDownloadAllSubtitles,
+    this.subtitleDownloadProgress,
     this.playButtonFocusNode,
     this.onEpisodeSwitch,
     this.hasMultipleEpisodes = false,
@@ -157,6 +158,7 @@ class GyuniPlayerChrome extends StatelessWidget {
   final VoidCallback? onLoadExternalAudio;
   final VoidCallback? onLoadExternalSubtitle;
   final VoidCallback? onDownloadAllSubtitles;
+  final double? subtitleDownloadProgress;
 
   /// TV kumandasında OK ile kontroller açıldığında odak verilen
   /// oynat/duraklat düğmesinin düğümü; null bırakılırsa odak yönetimi
@@ -226,6 +228,8 @@ class GyuniPlayerChrome extends StatelessWidget {
                   ),
                 ),
               ),
+            if (subtitleDownloadProgress case final progress?)
+              _SubtitleDownloadBadge(progress: progress),
             if (seekFlashDirection case final direction?)
               _SeekFlash(direction: direction),
             if (periodicInfoVisible && !chromeVisible)
@@ -292,6 +296,7 @@ class GyuniPlayerChrome extends StatelessWidget {
                           onLoadExternalAudio: onLoadExternalAudio,
                           onLoadExternalSubtitle: onLoadExternalSubtitle,
                           onDownloadAllSubtitles: onDownloadAllSubtitles,
+                          subtitleDownloadProgress: subtitleDownloadProgress,
                           onShowAdvancedSettings: onShowAdvancedSettings,
                           onOpenTuning: onOpenTuning,
                           onEpisodeSwitch: onEpisodeSwitch,
@@ -669,6 +674,64 @@ class _TopToolbar extends StatelessWidget {
   }
 }
 
+class _SubtitleDownloadBadge extends StatelessWidget {
+  const _SubtitleDownloadBadge({required this.progress});
+
+  final double progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final fraction = progress.clamp(0.0, 1.0);
+    final percent = (fraction * 100).round();
+    return IgnorePointer(
+      child: SafeArea(
+        child: Align(
+          alignment: Alignment.topRight,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0, 64, 16, 0),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xD91B1B1E),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: Colors.white12),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(
+                        value: fraction,
+                        strokeWidth: 2,
+                        color: Colors.white70,
+                        backgroundColor: Colors.white24,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '$percent%',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _BottomControls extends StatelessWidget {
   const _BottomControls({
     required this.ready,
@@ -701,6 +764,7 @@ class _BottomControls extends StatelessWidget {
     this.onLoadExternalAudio,
     this.onLoadExternalSubtitle,
     this.onDownloadAllSubtitles,
+    this.subtitleDownloadProgress,
     this.playButtonFocusNode,
     this.onEpisodeSwitch,
     this.hasMultipleEpisodes = false,
@@ -736,6 +800,7 @@ class _BottomControls extends StatelessWidget {
   final VoidCallback? onLoadExternalAudio;
   final VoidCallback? onLoadExternalSubtitle;
   final VoidCallback? onDownloadAllSubtitles;
+  final double? subtitleDownloadProgress;
   final FocusNode? playButtonFocusNode;
   final VoidCallback? onEpisodeSwitch;
   final bool hasMultipleEpisodes;
@@ -1024,6 +1089,7 @@ class _BottomControls extends StatelessWidget {
                           onSelected: onSubtitleSelected,
                           onLoadExternal: onLoadExternalSubtitle,
                           onDownloadAll: onDownloadAllSubtitles,
+                          downloadProgress: subtitleDownloadProgress,
                         ),
                         // Gelişmiş ayarlar menüsünün tek giriş noktası;
                         // dar ekranlarda bile gizlenmez (mobil/TV erişimi).
@@ -1412,6 +1478,7 @@ class _TrackMenu<T> extends StatelessWidget {
     required this.onSelected,
     this.onLoadExternal,
     this.onDownloadAll,
+    this.downloadProgress,
   });
 
   final String tooltip;
@@ -1427,11 +1494,15 @@ class _TrackMenu<T> extends StatelessWidget {
   final VoidCallback? onLoadExternal;
 
   final VoidCallback? onDownloadAll;
+  final double? downloadProgress;
 
   @override
   Widget build(BuildContext context) {
     final loadExternal = onLoadExternal;
     final downloadAll = onDownloadAll;
+    final downloadBusy = downloadProgress != null;
+    final downloadFraction = (downloadProgress ?? 0).clamp(0.0, 1.0);
+    final downloadPercent = (downloadFraction * 100).round();
     return PopupMenuButton<T>(
       tooltip: tooltip,
       color: const Color(0xF2242427),
@@ -1440,18 +1511,38 @@ class _TrackMenu<T> extends StatelessWidget {
         if (downloadAll != null) ...[
           PopupMenuItem<T>(
             value: null,
-            onTap: () => WidgetsBinding.instance.addPostFrameCallback(
-              (_) => downloadAll(),
-            ),
+            enabled: !downloadBusy,
+            onTap: downloadBusy
+                ? null
+                : () => WidgetsBinding.instance.addPostFrameCallback(
+                    (_) => downloadAll(),
+                  ),
             child: Row(
               children: [
-                const SizedBox(
+                SizedBox(
                   width: 20,
-                  child: Icon(Icons.file_download_rounded, size: 16),
+                  child: downloadBusy
+                      ? SizedBox.square(
+                          dimension: 14,
+                          child: CircularProgressIndicator(
+                            value: downloadFraction,
+                            strokeWidth: 2,
+                            color: Colors.white70,
+                            backgroundColor: Colors.white24,
+                          ),
+                        )
+                      : const Icon(Icons.file_download_rounded, size: 16),
                 ),
                 const SizedBox(width: 6),
                 Flexible(
-                  child: Text(AppLocalizations.of(context).subtitleDownloadAll),
+                  child: Text(
+                    downloadBusy
+                        ? '${AppLocalizations.of(context).subtitleDownloading} $downloadPercent%'
+                        : AppLocalizations.of(context).subtitleDownloadAll,
+                    style: TextStyle(
+                      color: downloadBusy ? Colors.white54 : null,
+                    ),
+                  ),
                 ),
               ],
             ),

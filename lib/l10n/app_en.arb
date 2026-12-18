@@ -126,6 +126,7 @@
   "unmuteTooltip": "Unmute",
   "loadFromFile": "Load from file…",
   "subtitleDownloadAll": "Download all subtitles (.zip)",
+  "subtitleDownloading": "Downloading subtitles…",
   "subtitleDownloadAllSaved": "Subtitles saved to {path}",
   "@subtitleDownloadAllSaved": {
     "placeholders": {

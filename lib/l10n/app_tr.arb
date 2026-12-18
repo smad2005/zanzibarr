@@ -84,6 +84,7 @@
   "unmuteTooltip": "Sesi aç",
   "loadFromFile": "Dosyadan yükle…",
   "subtitleDownloadAll": "Tüm altyazıları indir (.zip)",
+  "subtitleDownloading": "Altyazılar indiriliyor…",
   "subtitleDownloadAllSaved": "Altyazılar {path} konumuna kaydedildi",
   "subtitleDownloadAllPartial": "Altyazılar {path} konumuna uyarılarla kaydedildi: {warning}",
   "subtitleDownloadAllFailed": "Altyazılar indirilemedi: {error}",

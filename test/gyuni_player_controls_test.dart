@@ -24,6 +24,7 @@ Widget _buildChrome({
   VoidCallback? onLoadExternalAudio,
   VoidCallback? onLoadExternalSubtitle,
   VoidCallback? onDownloadAllSubtitles,
+  double? subtitleDownloadProgress,
   ValueChanged<Offset>? onShowAdvancedSettings,
   VoidCallback? onOpenTuning,
   VoidCallback? onOpenExternalPlayer,
@@ -89,6 +90,7 @@ Widget _buildChrome({
           onLoadExternalAudio: onLoadExternalAudio,
           onLoadExternalSubtitle: onLoadExternalSubtitle,
           onDownloadAllSubtitles: onDownloadAllSubtitles,
+          subtitleDownloadProgress: subtitleDownloadProgress,
           hasMultipleEpisodes: hasMultipleEpisodes,
           onEpisodeSwitch: onEpisodeSwitch,
         ),
@@ -334,6 +336,48 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(downloads, 1);
+  });
+
+  testWidgets('shows percentage badge and locks menu item while downloading', (
+    tester,
+  ) async {
+    var downloads = 0;
+    await tester.pumpWidget(
+      _buildChrome(
+        onLoadExternalSubtitle: () {},
+        onDownloadAllSubtitles: () => downloads++,
+        subtitleDownloadProgress: 0.42,
+      ),
+    );
+
+    expect(find.text('42%'), findsOneWidget);
+    final badge = tester.widget<CircularProgressIndicator>(
+      find.byType(CircularProgressIndicator),
+    );
+    expect(badge.value, 0.42);
+
+    await tester.tap(find.byTooltip('Altyazı izi'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    final item = find.widgetWithText(
+      PopupMenuItem<SubtitleTrack>,
+      'Altyazılar indiriliyor… 42%',
+    );
+    expect(item, findsOneWidget);
+    final menuItem = tester.widget<PopupMenuItem<SubtitleTrack>>(item);
+    expect(menuItem.enabled, isFalse);
+    expect(menuItem.onTap, isNull);
+    final spinner = tester.widget<CircularProgressIndicator>(
+      find.descendant(
+        of: item,
+        matching: find.byType(CircularProgressIndicator),
+      ),
+    );
+    expect(spinner.value, 0.42);
+    await tester.tap(item, warnIfMissed: false);
+    await tester.pump(const Duration(seconds: 1));
+    expect(downloads, 0);
   });
 
   testWidgets('tüm altyazıları indir callback yoksa gösterilmez', (

@@ -330,6 +330,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _subtitleUpdateRunning = false;
   Future<void>? _subtitleDrainFuture;
   bool _subtitleDownloading = false;
+  double _subtitleDownloadProgress = 0;
   final Set<String> _externalSubtitlePaths = <String>{};
 
   // İzleme geçmişi: konum 5 sn'de bir ve kapanışta depoya yazılır.
@@ -2027,7 +2028,36 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (info == null) return;
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    setState(() => _subtitleDownloading = true);
+    setState(() {
+      _subtitleDownloading = true;
+      _subtitleDownloadProgress = 0;
+    });
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(l10n.subtitleDownloading)));
+    var lastPercent = -1;
+    var polling = false;
+    final progressTimer = Timer.periodic(const Duration(milliseconds: 250), (
+      _,
+    ) async {
+      if (polling) return;
+      polling = true;
+      try {
+        final fraction = await subtitleDownloadProgress(
+          sessionId: info.sessionId,
+        );
+        final percent = (fraction.clamp(0.0, 1.0) * 100).round();
+        if (percent == lastPercent) return;
+        lastPercent = percent;
+        if (mounted) {
+          setState(() => _subtitleDownloadProgress = percent / 100);
+        }
+      } catch (_) {
+        return;
+      } finally {
+        polling = false;
+      }
+    });
     try {
       final tracks = <SubtitleTrack>[
         ..._tracks.subtitle.where((track) => track.uri),
@@ -2059,7 +2089,13 @@ class _PlayerScreenState extends State<PlayerScreen>
           SnackBar(content: Text(l10n.subtitleDownloadAllFailed('$error'))),
         );
     } finally {
-      if (mounted) setState(() => _subtitleDownloading = false);
+      progressTimer.cancel();
+      if (mounted) {
+        setState(() {
+          _subtitleDownloading = false;
+          _subtitleDownloadProgress = 0;
+        });
+      }
     }
   }
 
@@ -4123,6 +4159,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                     unawaited(_loadExternalSubtitle()),
                 onDownloadAllSubtitles: () =>
                     unawaited(_downloadAllSubtitles()),
+                subtitleDownloadProgress: _subtitleDownloading
+                    ? _subtitleDownloadProgress
+                    : null,
                 onShowAdvancedSettings: (position) =>
                     unawaited(_showAdvancedSettings(position)),
                 // TV/mobile users should not have to traverse the long
@@ -4180,6 +4219,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         onTrackSelected: (track) => unawaited(_selectSubtitle(track)),
         onSearchSubtitles: () => unawaited(_openSubtitleSearch()),
         onDownloadAllSubtitles: () => unawaited(_downloadAllSubtitles()),
+        subtitleDownloadProgress: _subtitleDownloading
+            ? _subtitleDownloadProgress
+            : null,
         onClose: _toggleSubtitleControls,
       );
     }

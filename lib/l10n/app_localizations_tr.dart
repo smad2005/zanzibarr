@@ -274,6 +274,9 @@ class AppLocalizationsTr extends AppLocalizations {
   String get subtitleDownloadAll => 'Tüm altyazıları indir (.zip)';
 
   @override
+  String get subtitleDownloading => 'Altyazılar indiriliyor…';
+
+  @override
   String subtitleDownloadAllSaved(String path) {
     return 'Altyazılar $path konumuna kaydedildi';
   }

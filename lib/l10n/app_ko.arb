@@ -55,6 +55,7 @@
   "unmuteTooltip": "음소거 해제",
   "loadFromFile": "파일에서 불러오기…",
   "subtitleDownloadAll": "Download all subtitles (.zip)",
+  "subtitleDownloading": "Downloading subtitles…",
   "subtitleDownloadAllSaved": "Subtitles saved to {path}",
   "subtitleDownloadAllPartial": "Subtitles saved to {path} with warnings: {warning}",
   "subtitleDownloadAllFailed": "Could not download subtitles: {error}",

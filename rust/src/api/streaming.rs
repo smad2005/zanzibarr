@@ -55,6 +55,8 @@ struct ActiveStream {
 
 static ACTIVE_STREAM: Lazy<Mutex<Option<ActiveStream>>> = Lazy::new(|| Mutex::new(None));
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
+static SUBTITLE_DOWNLOAD_PROGRESS: Lazy<Mutex<(u64, u32)>> =
+    Lazy::new(|| Mutex::new((0, 0)));
 const MAX_NZB_FILE_BYTES: usize = 64 * 1024 * 1024;
 const NZB_READ_CHUNK_BYTES: usize = 64 * 1024;
 
@@ -1457,6 +1459,24 @@ fn active_stream_source(session_id: u64) -> Result<Arc<StreamSource>, String> {
     source.ok_or_else(|| "stream source is not ready".to_string())
 }
 
+fn update_subtitle_download_progress(session_id: u64, fraction: f64) {
+    let permille = (fraction.clamp(0.0, 1.0) * 1000.0).round() as u32;
+    if let Ok(mut state) = SUBTITLE_DOWNLOAD_PROGRESS.lock() {
+        *state = (session_id, permille);
+    }
+}
+
+pub fn subtitle_download_progress(session_id: u64) -> f64 {
+    let Ok(state) = SUBTITLE_DOWNLOAD_PROGRESS.lock() else {
+        return 0.0;
+    };
+    if state.0 == session_id {
+        f64::from(state.1) / 1000.0
+    } else {
+        0.0
+    }
+}
+
 pub async fn download_stream_subtitles_zip(
     session_id: u64,
     external: Vec<ExternalSubtitleFile>,
@@ -1464,16 +1484,29 @@ pub async fn download_stream_subtitles_zip(
     RUNTIME
         .spawn(async move {
             let source = active_stream_source(session_id)?;
+            update_subtitle_download_progress(session_id, 0.01);
             let base_filename = nzb::basename(source.filename()).to_string();
             let reader = Arc::new(StreamRangeReader(source));
-            let extraction =
-                mkv_subtitles::extract_subtitles(reader, &base_filename).await?;
+            let progress = Arc::new(move |fraction: f64| {
+                update_subtitle_download_progress(
+                    session_id,
+                    0.05 + fraction.clamp(0.0, 1.0) * 0.85,
+                );
+            });
+            let extraction = mkv_subtitles::extract_subtitles_with_progress(
+                reader,
+                &base_filename,
+                progress,
+            )
+            .await?;
+            update_subtitle_download_progress(session_id, 0.92);
             let external_files = external
                 .into_iter()
                 .map(|file| (file.name, file.bytes))
                 .collect();
             let archive =
                 mkv_subtitles::build_subtitle_archive(extraction, external_files)?;
+            update_subtitle_download_progress(session_id, 1.0);
             Ok(SubtitleArchiveDto {
                 zip_bytes: archive.zip_bytes,
                 names: archive.names,

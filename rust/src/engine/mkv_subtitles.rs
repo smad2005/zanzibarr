@@ -86,6 +86,8 @@ pub trait RangeReader: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = io::Result<Vec<u8>>> + Send + 'a>>;
 }
 
+pub type ProgressCallback = Arc<dyn Fn(f64) + Send + Sync>;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum VintMode {
     Id,
@@ -997,6 +999,7 @@ async fn fetch_blocks_at<R: RangeReader + 'static>(
     reader: Arc<R>,
     addresses: &[u64],
     merge_gap: u64,
+    progress: &(dyn Fn(f64) + Send + Sync),
 ) -> FetchedBlocks {
     let mut sorted: Vec<u64> = addresses.to_vec();
     sorted.sort_unstable();
@@ -1031,10 +1034,14 @@ async fn fetch_blocks_at<R: RangeReader + 'static>(
         });
     }
     let mut bytes = HashMap::new();
+    let total_ranges = ranges.len().max(1);
+    let mut completed = 0usize;
     while let Some(joined) = tasks.join_next().await {
         if let Ok((start, Ok(data))) = joined {
             bytes.insert(start, data);
         }
+        completed += 1;
+        progress(completed as f64 / total_ranges as f64);
     }
     FetchedBlocks { ranges, bytes }
 }
@@ -1812,6 +1819,14 @@ pub async fn extract_subtitles<R: RangeReader + 'static>(
     reader: Arc<R>,
     base_filename: &str,
 ) -> Result<SubtitleExtraction, String> {
+    extract_subtitles_with_progress(reader, base_filename, Arc::new(|_| {})).await
+}
+
+pub async fn extract_subtitles_with_progress<R: RangeReader + 'static>(
+    reader: Arc<R>,
+    base_filename: &str,
+    progress: ProgressCallback,
+) -> Result<SubtitleExtraction, String> {
     let total_len = reader.total_len();
     let (header, segment_data_start) =
         match load_header(reader.as_ref(), total_len).await? {
@@ -1837,6 +1852,7 @@ pub async fn extract_subtitles<R: RangeReader + 'static>(
                 segment_data_start,
             } => (header, segment_data_start),
         };
+    progress(0.05);
 
     let raw_tracks = parse_matroska_tracks(&header, segment_data_start);
     let (tracks, unsupported_count) = collect_subtitle_tracks(&raw_tracks);
@@ -1887,6 +1903,7 @@ pub async fn extract_subtitles<R: RangeReader + 'static>(
             ));
         }
     };
+    progress(0.1);
     let cues_elapsed = cues_started.elapsed().as_secs_f64().max(0.001);
     let cues_len = cues_bytes.len() as f64;
     let throughput = if cues_len > 0.0 {
@@ -1942,6 +1959,7 @@ pub async fn extract_subtitles<R: RangeReader + 'static>(
     }
 
     let probe = calibrate_request_seconds(Arc::clone(&reader), &all_addresses).await;
+    progress(0.15);
     let target_seconds = (CUE_BLOCK_TARGET_SECONDS - probe.1).max(5.0);
     let merge_gap = choose_merge_gap(
         &all_addresses,
@@ -1950,7 +1968,11 @@ pub async fn extract_subtitles<R: RangeReader + 'static>(
         throughput,
         target_seconds,
     );
-    let fetched = fetch_blocks_at(Arc::clone(&reader), &all_addresses, merge_gap).await;
+    let fetched = fetch_blocks_at(Arc::clone(&reader), &all_addresses, merge_gap, &|fraction| {
+        progress(0.15 + 0.70 * fraction.clamp(0.0, 1.0));
+    })
+    .await;
+    progress(0.85);
 
     let base = base_stem(base_filename);
     let mut files: Vec<SubtitleFile> = Vec::new();
@@ -2065,6 +2087,7 @@ pub async fn extract_subtitles<R: RangeReader + 'static>(
         }
     }
     let warning = (!warnings.is_empty()).then(|| warnings.join(" "));
+    progress(0.95);
     Ok(SubtitleExtraction {
         is_matroska: true,
         files,
@@ -2790,6 +2813,33 @@ mod tests {
             .requests()
             .iter()
             .any(|&(start, end)| start > 0 && end - start == element_len));
+    }
+
+    #[tokio::test]
+    async fn reports_progress_while_extracting() {
+        let block = simple_block(2, 0, 0, b"Progress line");
+        let (c0, o0) = cluster(&[block]);
+        let tracks = vec![subtitle_track(2, "S_TEXT/UTF8", "eng")];
+        let mkv = build_mkv(
+            1_000_000,
+            &tracks,
+            &[c0],
+            &[(1_000, 2, 0, o0[0], Some(500))],
+        );
+        let samples = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&samples);
+        let extraction = extract_subtitles_with_progress(
+            MemoryReader::new(mkv),
+            "Progress.mkv",
+            Arc::new(move |fraction| sink.lock().unwrap().push(fraction)),
+        )
+        .await
+        .expect("extract");
+        assert_eq!(extraction.files.len(), 1);
+        let samples = samples.lock().unwrap();
+        assert!(!samples.is_empty());
+        assert!(samples.windows(2).all(|pair| pair[0] <= pair[1]));
+        assert!(samples.last().is_some_and(|&fraction| fraction >= 0.9));
     }
 
     #[tokio::test]

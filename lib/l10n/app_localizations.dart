@@ -596,6 +596,12 @@ abstract class AppLocalizations {
   /// **'Download all subtitles (.zip)'**
   String get subtitleDownloadAll;
 
+  /// No description provided for @subtitleDownloading.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading subtitles…'**
+  String get subtitleDownloading;
+
   /// No description provided for @subtitleDownloadAllSaved.
   ///
   /// In en, this message translates to:

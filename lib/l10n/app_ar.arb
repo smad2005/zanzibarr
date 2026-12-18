@@ -55,6 +55,7 @@
   "unmuteTooltip": "إلغاء كتم الصوت",
   "loadFromFile": "تحميل من ملف…",
   "subtitleDownloadAll": "Download all subtitles (.zip)",
+  "subtitleDownloading": "Downloading subtitles…",
   "subtitleDownloadAllSaved": "Subtitles saved to {path}",
   "subtitleDownloadAllPartial": "Subtitles saved to {path} with warnings: {warning}",
   "subtitleDownloadAllFailed": "Could not download subtitles: {error}",
