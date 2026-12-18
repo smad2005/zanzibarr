@@ -10,6 +10,7 @@ Widget buildOverlay({
   ValueChanged<String>? onFontChanged,
   VoidCallback? onSearchSubtitles,
   VoidCallback? onDownloadAllSubtitles,
+  double? subtitleDownloadProgress,
 }) {
   return Scaffold(
     body: SubtitleControlsOverlay(
@@ -28,6 +29,7 @@ Widget buildOverlay({
       onTrackSelected: (_) {},
       onSearchSubtitles: onSearchSubtitles,
       onDownloadAllSubtitles: onDownloadAllSubtitles,
+      subtitleDownloadProgress: subtitleDownloadProgress,
       onClose: () {},
     ),
   );
@@ -127,6 +129,39 @@ void main() {
     Navigator.of(tester.element(item)).pop();
     await tester.pumpAndSettle();
     expect(downloads, 1);
+  });
+
+  testWidgets('shows percentage and locks menu item while downloading', (
+    tester,
+  ) async {
+    var downloads = 0;
+    await tester.pumpWithL10n(
+      buildOverlay(
+        onDownloadAllSubtitles: () => downloads++,
+        subtitleDownloadProgress: 0.42,
+      ),
+    );
+    await tester.tap(find.byTooltip('Altyazı izi'));
+    await tester.pumpAndSettle();
+
+    final item = find.widgetWithText(
+      PopupMenuItem<SubtitleTrack>,
+      'Altyazılar indiriliyor… 42%',
+    );
+    expect(item, findsOneWidget);
+    final menuItem = tester.widget<PopupMenuItem<SubtitleTrack>>(item);
+    expect(menuItem.enabled, isFalse);
+    expect(menuItem.onTap, isNull);
+    final spinner = tester.widget<CircularProgressIndicator>(
+      find.descendant(
+        of: item,
+        matching: find.byType(CircularProgressIndicator),
+      ),
+    );
+    expect(spinner.value, 0.42);
+    await tester.tap(item, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(downloads, 0);
   });
 
   testWidgets('tüm altyazıları indir callback yoksa gösterilmez', (
