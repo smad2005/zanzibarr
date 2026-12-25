@@ -731,6 +731,19 @@ class MediaPreferencesStore {
   Future<void> saveShowChapters(bool value) =>
       _storage.write(showChaptersKey, '$value');
 
+  static const upscalePresetKey = 'zanzibarr.player.upscale_preset';
+
+  Future<String?> loadUpscalePreset() async {
+    final raw = await _storage.read(upscalePresetKey);
+    if (raw == null || !MediaPreferences._presetPattern.hasMatch(raw)) {
+      return null;
+    }
+    return raw;
+  }
+
+  Future<void> saveUpscalePreset(String value) =>
+      _storage.write(upscalePresetKey, value);
+
   static const gpuAdapterKey = 'zanzibarr.player.gpu_adapter';
 
   Future<String?> loadGpuAdapter() async {

@@ -215,6 +215,30 @@ void main() {
     );
   });
 
+  test('upscale preset is global and shared across media', () async {
+    final storage = _MemoryPreferenceStorage();
+    final store = MediaPreferencesStore(storage: storage);
+    expect(await store.loadUpscalePreset(), isNull);
+
+    await store.saveUpscalePreset('anime4k');
+    expect(await store.loadUpscalePreset(), 'anime4k');
+
+    await store.saveUpscalePreset('anime');
+    expect(
+      MediaPreferencesStore(storage: storage).loadUpscalePreset(),
+      completion('anime'),
+    );
+  });
+
+  test('upscale preset ignores garbage', () async {
+    final storage = _MemoryPreferenceStorage();
+    final store = MediaPreferencesStore(storage: storage);
+    storage.values[MediaPreferencesStore.upscalePresetKey] = 'INVALID!';
+    expect(await store.loadUpscalePreset(), isNull);
+    storage.values[MediaPreferencesStore.upscalePresetKey] = '';
+    expect(await store.loadUpscalePreset(), isNull);
+  });
+
   test('gpu adapter is global and clearable', () async {
     final storage = _MemoryPreferenceStorage();
     final store = MediaPreferencesStore(storage: storage);

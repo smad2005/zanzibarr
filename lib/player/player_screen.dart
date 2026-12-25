@@ -234,6 +234,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   // başlatıcılarında yerelleştirilmiş değere erişilemez.
   String _status = '';
   String _engineStatus = '';
+  String _engineVersionLabel = 'libmpv';
+  bool _engineStreamingReady = false;
+  bool _engineHdrReady = false;
+  bool _engineScalerReady = false;
   StreamInfo? _info;
   StreamInfo? _nativeStream;
   BigInt? _pendingSessionId;
@@ -510,8 +514,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _start() async {
     try {
       _dvSetupCoordinator.beginMedia();
-      await _configureNativeEngine();
       await _loadPreferences();
+      await _configureNativeEngine();
 
       final store = widget.store ?? ProviderSettingsStore();
       final settings = await store.load();
@@ -1430,6 +1434,16 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
+  String _engineStatusText(AppLocalizations l10n) => [
+    _engineVersionLabel,
+    'GPU render',
+    'HW decode auto-safe',
+    if (_engineStreamingReady) l10n.engineBadgeDiskCacheOff,
+    if (_engineHdrReady) 'BT.2390 + peak detect' else l10n.engineBadgeSdrSafePath,
+    if (_engineScalerReady)
+      '${upscalingPresetBadgeName(_playback.upscalingPreset)} upscale',
+  ].join(' · ');
+
   Future<void> _configureNativeEngine() async {
     var engineVersion = 'libmpv';
     var streamingReady = false;
@@ -1455,23 +1469,21 @@ class _PlayerScreenState extends State<PlayerScreen>
       // SDR oynatma, HDR profili desteklenmeyen eski libmpv'de sürer.
     }
     try {
-      await _playback.setUpscalingPreset(UpscalingPreset.balanced);
+      await _playback.setUpscalingPreset(
+        _upscalingPresetFromName(_preferences.upscalePreset),
+      );
       scalerReady = true;
     } catch (_) {
       // Bundled GPU backend scaler readback sunmuyorsa kendi güvenli varsayılanı.
     }
     if (!mounted) return;
-    final l10n = AppLocalizations.of(context);
     setState(() {
       _hdrMode = HdrMode.sdr;
-      _engineStatus = [
-        engineVersion,
-        'GPU render',
-        'HW decode auto-safe',
-        if (streamingReady) l10n.engineBadgeDiskCacheOff,
-        if (hdrReady) 'BT.2390 + peak detect' else l10n.engineBadgeSdrSafePath,
-        if (scalerReady) 'Spline36 upscale',
-      ].join(' · ');
+      _engineVersionLabel = engineVersion;
+      _engineStreamingReady = streamingReady;
+      _engineHdrReady = hdrReady;
+      _engineScalerReady = scalerReady;
+      _engineStatus = _engineStatusText(AppLocalizations.of(context));
     });
   }
 
@@ -1479,6 +1491,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     final preferences = await _preferenceStore.load(widget.nzbPath);
     final globalSeekStep = await _preferenceStore.loadSeekStepSeconds();
     final globalShowChapters = await _preferenceStore.loadShowChapters();
+    final globalUpscalePreset = await _preferenceStore.loadUpscalePreset();
     _gpuAdapter = await _preferenceStore.loadGpuAdapter();
     if (Platform.isWindows) {
       _gpuAdapters = await _gpuAdapterService.listAdapters();
@@ -1490,9 +1503,10 @@ class _PlayerScreenState extends State<PlayerScreen>
         await _preferenceStore.saveGpuAdapter(null);
       }
     }
-    _preferences = globalShowChapters == null
-        ? preferences
-        : preferences.copyWith(showChapters: globalShowChapters);
+    _preferences = preferences.copyWith(
+      showChapters: globalShowChapters ?? preferences.showChapters,
+      upscalePreset: globalUpscalePreset ?? preferences.upscalePreset,
+    );
     _canvasCommitted = CanvasCrop(
       left: preferences.crop.left,
       top: preferences.crop.top,
@@ -3940,7 +3954,17 @@ class _PlayerScreenState extends State<PlayerScreen>
     final applied = await _runControl(
       () => _playback.setUpscalingPreset(preset),
     );
-    if (applied) await _persistPreferences();
+    if (applied) {
+      await _preferenceStore.saveUpscalePreset(
+        _upscalingPresetStorageName(_playback.upscalingPreset),
+      );
+      await _persistPreferences();
+      if (mounted && _engineScalerReady) {
+        setState(() {
+          _engineStatus = _engineStatusText(AppLocalizations.of(context));
+        });
+      }
+    }
   }
 
   Future<void> _setAudioPreset(AudioPreset preset) async {
@@ -4288,6 +4312,14 @@ String _upscalingPresetStorageName(UpscalingPreset value) => switch (value) {
   UpscalingPreset.lowPower => 'low_power',
   UpscalingPreset.balanced => 'balanced',
   UpscalingPreset.quality => 'quality',
+  UpscalingPreset.anime => 'anime',
+  UpscalingPreset.anime4k => 'anime4k',
+};
+
+String upscalingPresetBadgeName(UpscalingPreset value) => switch (value) {
+  UpscalingPreset.lowPower => 'bilinear',
+  UpscalingPreset.balanced => 'spline36',
+  UpscalingPreset.quality => 'lanczos',
   UpscalingPreset.anime => 'anime',
   UpscalingPreset.anime4k => 'anime4k',
 };
