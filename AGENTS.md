@@ -16,7 +16,7 @@
 - Local working copy: `~/Downloads/USENET/Zanzibarr` (renamed 2026-09-08; formerly `~/Downloads/CodexGPT/UseNews`). Sibling fork: **Usetopia** at `~/Downloads/USENET/Usetopia` (repo `envermeister/usetopia`) — a separate app developed with Claude/ChatGPT; never touch it during zanzibarr work.
 - Current release: **v1.6** (`pubspec.yaml` → `version: 1.6.0+7`). `main` == release — see §6.
 - Platforms: **macOS** (arm64, signed), **Windows**, **Android** (phone + Android TV leanback), **Linux** (new), **iOS** (unsigned package; no TestFlight yet). Web is intentionally out of scope (no raw NNTP in browsers).
-- The owner communicates in **Turkish** → always reply in Turkish. Repo artifacts (code comments, docs, release notes) in **English**. Commit messages: **Turkish conventional commits** (`feat(engine): …`, `fix(android): …`).
+- The owner communicates in **Russian** → always reply in Russian. Repo artifacts (code comments, docs, release notes) in **English**. Commit messages: **Russian conventional commits** (`feat(engine): …`, `fix(android): …`).
 - Donations: buymeacoffee.com/envermeister + ko-fi.com/envermeister (referenced in README/site only).
 
 ## 2. Architecture
@@ -68,6 +68,7 @@ Key directories:
 5. **Test discipline:** every engine module is proven with offline unit tests before integration. Before calling any work done, the full gate must pass (§5). Fixture archives live in `rust/tests/fixtures/`.
 6. **Minimal diffs**, match surrounding style; no speculative refactors. Don't touch unrelated files.
 7. **Update this file** at the end of the session (see protocol at top).
+8. **No push:** never run `git push` (including `--force-with-lease` and tag pushes) on your own initiative — the owner explicitly revoked push authorization (2026-12-10): commits stay local, pushing is the owner's action. Push only when the owner explicitly instructs it for that specific case in the current request.
 
 ## 5. Build, test, release
 
@@ -130,6 +131,8 @@ Gate after the change: 223 Rust tests, clippy clean, flutter analyze clean, 152 
 
 ## 7. Known issues / watch list
 
+- *No Flutter SDK on the current dev machine (2026-11-26):* `flutter`/`dart` are not on PATH and no SDK was found under the usual roots (`C:\src`, `C:\flutter`, `E:\flutter`, `E:\tools`, `C:\Soft`). Workaround that worked: `docker compose -f docker-compose.android.yml run --rm test` (full gate) and `... run --rm test-flutter` / `... up` (APK) — see `build.md`. Gate results: 347 Rust + 344 Flutter, clippy/analyze clean; APK at `output/zanzibarr-android-arm64-v8a.apk`.
+- *Download-all-subtitles zip (2026-12-17):* engine extraction is covered by synthetic unit fixtures only (no real multi-track MKV/NNTP session or on-device run yet); bitmap codecs (PGS/VobSub) are skipped with a warning.
 - *Pillarbox report* on `The.Runner.2026.1080p...` (16:9 content, bars on sides) — fit/fill button added in `3713b31`; if bars persist on a 16:9 TV, that's a render bug → get on-device logcat.
 - Owner's Mac keychain still holds a stale `usenews` entry (old password) — CLI gets 502; the release app reads its own `zanzibarr` entries and is unaffected. Confirmed 2026-09-24: `zanzibarr` service has no keyring-visible entries at all, `usenews` holds the old password; this now also blocks live `stream-check` verification of the obfuscated-set fix. Fix: owner runs `zanzibarr-cli setup` once with the current Easynews password.
 - Easynews 60-connection limit unverified (§3).
@@ -206,4 +209,4 @@ Done since v1.0: Newznab indexer search (v1.1-era), RAR4/RAR5 STORE, split 7z ST
 6. `pubspec.yaml`, `rust/Cargo.toml` — dependency ground truth (never assume a package exists).
 7. `.github/workflows/release.yml` — how releases actually happen.
 
-Working with the owner: replies in Turkish; test feedback arrives as screenshots/screen recordings from friends' devices (Samsung/Poco phones, Homatics Android TV box, Windows PC); test NZBs live under `~/Downloads/USENET/` (parent of this repo); use the §5 debug hooks to reproduce quickly. Commit + push is pre-authorized (Turkish conventional commits) — still never commit secrets, build outputs or the `kimi-export-*` session files.
+Working with the owner: replies in Russian; test feedback arrives as screenshots/screen recordings from friends' devices (Samsung/Poco phones, Homatics Android TV box, Windows PC); test NZBs live under `~/Downloads/USENET/` (parent of this repo); use the §5 debug hooks to reproduce quickly. Commits stay local — pushing requires an explicit owner instruction (§4 rule 8, revoked 2026-12-10); commit messages in English per the owner's current instruction — still never commit secrets, build outputs or the `kimi-export-*` session files.
